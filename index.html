@@ -9,11 +9,24 @@
   </head>
   <body>
     <canvas id="view" aria-label="Crowd simulation"></canvas>
-    <pre id="hud" aria-live="off"></pre>
+    <div id="hud">
+      <div class="score"><b>0</b><span>bumps this trip</span></div>
+      <div class="line trip"></div>
+      <div class="line avg"></div>
+      <div class="line threat"></div>
+      <div class="line status"></div>
+    </div>
+    <div id="legend" aria-hidden="true">
+      <span><i class="sw you"></i>you</span>
+      <span><i class="sw walk"></i>walking</span>
+      <span><i class="sw phone"></i>on their phone</span>
+      <span class="standing"><i class="sw stand"></i>standing</span>
+      <span><i class="sw threat"></i>collision course</span>
+    </div>
     <aside id="panel"></aside>
     <dialog id="results">
       <div class="dialog-head">
-        <h2>strategy comparison</h2>
+        <h2>which strategy bumps least?</h2>
         <button type="button">close</button>
       </div>
       <div class="body"></div>

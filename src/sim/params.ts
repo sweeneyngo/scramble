@@ -13,12 +13,12 @@ export const POLICY_LABEL: Record<PolicyId, string> = {
 };
 
 export const POLICY_NOTE: Record<PolicyId, string> = {
-  straight: 'Walks at the goal and never avoids anyone. The baseline.',
-  social: 'Helbing & Molnár 1995. Others push you away with a force that decays with distance.',
-  ttc: 'Karamouzas, Skinner & Guy 2014. Repulsion grows as the predicted time to collision shrinks: E ∝ τ⁻² e^(−τ/τ₀). Fit to real crowd data.',
-  orca: 'van den Berg et al. 2011. Picks the velocity closest to the goal that is collision-free for a time horizon, assuming others take half the effort.',
-  vision: 'Moussaïd, Helbing & Theraulaz 2011. Scans the visual field for the heading that gets closest to the goal before first contact, and slows to keep a safe gap.',
-  manual: 'Arrow keys or WASD set your heading. Hold Shift to slow down.',
+  straight: 'Walks straight at the goal and never dodges anyone. The baseline to beat.',
+  social: 'Reacts to how close people are: everyone nearby pushes you away, harder the closer they get. Helbing & Molnár 1995.',
+  ttc: 'Reacts to how soon you would collide: the sooner a predicted crash, the harder you turn or slow. Fit to real crowds. Karamouzas, Skinner & Guy 2014.',
+  orca: 'Picks the velocity nearest your goal that stays collision-free for the next couple of seconds, trusting others to dodge half. van den Berg et al. 2011.',
+  vision: 'Looks for the heading that gets you closest to the goal before you would touch anyone, and slows only when the gap ahead is short. Moussaïd et al. 2011.',
+  manual: 'You steer with the arrow keys or WASD. Hold Shift to slow down.',
 };
 
 export const SCENARIO_IDS = ['scramble', 'sidewalk', 'plaza', 'cross'] as const;

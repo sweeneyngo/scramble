@@ -1,7 +1,7 @@
 import './style.css';
 import { runPool, type Run } from './bench/pool';
 import type { Job, JobResult } from './bench/run';
-import { METRICS, bootstrap, perSeed } from './bench/stats';
+import { METRICS, bootstrap, perSeed, type Estimate } from './bench/stats';
 import { DT } from './sim/constants';
 import {
   AUTO_POLICIES,
@@ -15,6 +15,7 @@ import {
   isAutoPolicyId,
   isPolicyId,
   isScenarioId,
+  type AutoPolicyId,
   type Params,
   type PolicyId,
   type ScenarioId,
@@ -34,6 +35,14 @@ function must<T extends Element>(selector: string, type: { new (): T; prototype:
 const canvas = must('#view', HTMLCanvasElement);
 const panel = must('#panel', HTMLElement);
 const hud = must('#hud', HTMLElement);
+const hudBumps = must('#hud .score b', HTMLElement);
+const hudLabel = must('#hud .score span', HTMLElement);
+const hudTrip = must('#hud .trip', HTMLElement);
+const hudAvg = must('#hud .avg', HTMLElement);
+const hudThreat = must('#hud .threat', HTMLElement);
+const hudStatus = must('#hud .status', HTMLElement);
+const legend = must('#legend', HTMLElement);
+const legendStanding = must('#legend .standing', HTMLElement);
 const dialog = must('#results', HTMLDialogElement);
 const dialogBody = must('#results .body', HTMLElement);
 const dialogClose = must('#results button', HTMLButtonElement);
@@ -69,7 +78,7 @@ const pct = (v: number): string => `${Math.round(v * 100)}%`;
 const isScenario = (id: ScenarioId) => () => params.scenario === id;
 const isPolicy = (id: PolicyId) => () => params.you.policy === id;
 
-const scene: Control[] = [
+const sceneMain: Control[] = [
   {
     kind: 'sel',
     label: 'place',
@@ -94,18 +103,6 @@ const scene: Control[] = [
     set: (v) => {
       params.people = v;
       rebuild();
-    },
-  },
-  {
-    kind: 'sel',
-    label: 'crowd model',
-    hint: 'How everyone else steers. You can change it while the scene runs.',
-    options: () => AUTO_POLICIES.map((id) => [id, POLICY_LABEL[id]] as const),
-    get: () => params.crowdPolicy,
-    set: (v) => {
-      if (!isAutoPolicyId(v)) return;
-      params.crowdPolicy = v;
-      syncUrl();
     },
   },
   {
@@ -139,13 +136,28 @@ const scene: Control[] = [
   },
   {
     kind: 'chk',
-    label: 'traffic signal (everyone crosses together)',
+    label: 'walk signal (everyone crosses together)',
     get: () => params.waves,
     set: (v) => {
       params.waves = v;
       syncUrl();
     },
     visible: isScenario('scramble'),
+  },
+];
+
+const sceneMore: Control[] = [
+  {
+    kind: 'sel',
+    label: 'everyone else steers by',
+    hint: 'How the rest of the crowd avoids each other. Changes apply immediately.',
+    options: () => AUTO_POLICIES.map((id) => [id, POLICY_LABEL[id]] as const),
+    get: () => params.crowdPolicy,
+    set: (v) => {
+      if (!isAutoPolicyId(v)) return;
+      params.crowdPolicy = v;
+      syncUrl();
+    },
   },
 ];
 
@@ -261,15 +273,15 @@ const you: Control[] = [
   },
 ];
 
+const BASIC = new Set(['strategy', 'walking speed', 'reaction delay', 'extrapolate what you saw']);
+const youMain = you.filter((c) => c.kind === 'note' || BASIC.has(c.label));
+const youMore = you.filter((c) => c.kind !== 'note' && !BASIC.has(c.label));
+
 const view: Control[] = [
-  {
-    kind: 'note',
-    text: () => 'Solid dots are walking and paying attention. Grey dots are not looking. Hollow dots are standing still. Red lines point to people on a collision course with you.',
-  },
-  { kind: 'chk', label: 'trail', get: () => overlays.trail, set: (v) => (overlays.trail = v) },
-  { kind: 'chk', label: 'what you notice', get: () => overlays.sight, set: (v) => (overlays.sight = v) },
-  { kind: 'chk', label: 'collision course (< 4 s)', get: () => overlays.threats, set: (v) => (overlays.threats = v) },
-  { kind: 'chk', label: 'goal', get: () => overlays.goal, set: (v) => (overlays.goal = v) },
+  { kind: 'chk', label: 'your trail', get: () => overlays.trail, set: (v) => (overlays.trail = v) },
+  { kind: 'chk', label: 'what you notice (field of view and range)', get: () => overlays.sight, set: (v) => (overlays.sight = v) },
+  { kind: 'chk', label: 'lines to anyone on a collision course', get: () => overlays.threats, set: (v) => (overlays.threats = v) },
+  { kind: 'chk', label: 'your goal', get: () => overlays.goal, set: (v) => (overlays.goal = v) },
 ];
 
 function button(text: string, onClick: () => void, title?: string): HTMLButtonElement {
@@ -288,7 +300,7 @@ const title = el('h1', undefined, 'scramble');
 const intro = el(
   'p',
   'intro',
-  'You are the orange dot. Choose a crowd and a way of steering, then see how often you bump into people, how far you detour and how much you brake.',
+  'You are the orange dot, walking to the ✕ and back. Pick how you steer, watch the bump count, then compare every strategy on the same crowds.',
 );
 header.append(title, intro);
 
@@ -303,7 +315,7 @@ transport.append(
   pauseBtn,
   button('restart', () => rebuild(), 'R'),
   button(
-    'new seed',
+    'new crowd',
     () => {
       params.seed++;
       rebuild();
@@ -313,33 +325,29 @@ transport.append(
   speedSel,
 );
 
-const sections: Mounted[] = [];
-const sceneSec = mountSection('scene', scene, refresh);
-const youSec = mountSection('you', you, () => {
+const resetBtn = button('reset to defaults', () => {
+  const d = defaultYou();
+  Object.assign(params.you, d, { tune: params.you.tune });
+  Object.assign(params.you.tune, DEFAULT_TUNING);
   refresh();
   syncUrl();
 });
-youSec.root.append(
-  button('reset to defaults', () => {
-    const d = defaultYou();
-    Object.assign(params.you, d, { tune: params.you.tune });
-    Object.assign(params.you.tune, DEFAULT_TUNING);
+const sceneSec = mountSection('place', sceneMain, refresh, { label: 'crowd behaviour', controls: sceneMore });
+const youSec = mountSection(
+  'you',
+  youMain,
+  () => {
     refresh();
     syncUrl();
-  }),
+  },
+  { label: 'body, senses and tuning', controls: youMore, extra: [resetBtn] },
 );
-const viewSec = mountSection('view', view, refresh);
-sections.push(sceneSec, youSec, viewSec);
+const viewSec = mountSection('', [], refresh, { label: 'display', controls: view });
+const sections: Mounted[] = [sceneSec, youSec, viewSec];
 
 const compare = el('section');
-compare.append(el('h2', undefined, 'compare strategies'));
-compare.append(
-  el(
-    'p',
-    'note',
-    'Runs every strategy in this scene with the same random seeds, in the background on all your CPU cores, and reports the mean with a 95% bootstrap interval.',
-  ),
-);
+compare.append(el('h2', undefined, 'compare'));
+compare.append(el('p', 'note', 'Runs every strategy on the same crowds in the background and ranks them by bumps.'));
 const benchRow = el('div', 'transport');
 const seedsSel = el('select');
 seedsSel.setAttribute('aria-label', 'seeds');
@@ -351,16 +359,18 @@ tripsSel.setAttribute('aria-label', 'trips per seed');
 for (const n of [1, 2, 4]) tripsSel.append(Object.assign(el('option', undefined, `${n} trip${n > 1 ? 's' : ''}/seed`), { value: String(n) }));
 tripsSel.value = String(benchTrips);
 tripsSel.addEventListener('change', () => (benchTrips = Number(tripsSel.value)));
-const runBtn = button('run', () => startBench());
+const RUN_LABEL = 'compare strategies';
+const runBtn = button(RUN_LABEL, () => startBench());
+runBtn.classList.add('primary');
 const benchStatus = el('p', 'note');
-benchRow.append(seedsSel, tripsSel, runBtn);
-compare.append(benchRow, benchStatus);
+benchRow.append(seedsSel, tripsSel);
+compare.append(runBtn, benchRow, benchStatus);
 
 const footer = el('footer');
 footer.innerHTML =
-  'Keys: <kbd>space</kbd> pause, <kbd>R</kbd> restart, <kbd>N</kbd> new seed, arrows or <kbd>WASD</kbd> steer when the strategy is “You steer”. <a href="https://github.com/sweeneyngo/scramble">source</a>';
+  '<kbd>space</kbd> pause · <kbd>R</kbd> restart · <kbd>N</kbd> new crowd · <a href="https://github.com/sweeneyngo/scramble">source</a>';
 
-panel.append(header, transport, sceneSec.root, youSec.root, viewSec.root, compare, footer);
+panel.append(header, transport, sceneSec.root, youSec.root, compare, viewSec.root, footer);
 
 function refresh(): void {
   for (const s of sections) s.refresh();
@@ -376,7 +386,7 @@ function startBench(): void {
   if (bench) {
     bench.cancel();
     bench = null;
-    runBtn.textContent = 'run';
+    runBtn.textContent = RUN_LABEL;
     benchStatus.textContent = 'Cancelled.';
     return;
   }
@@ -387,9 +397,9 @@ function startBench(): void {
   for (const policy of AUTO_POLICIES) for (let s = 0; s < seeds; s++) jobs.push({ params: snapshot, policy, seed: 1000 + s, trips });
   const t0 = performance.now();
   runBtn.textContent = 'cancel';
-  benchStatus.textContent = `0 / ${jobs.length}`;
+  benchStatus.textContent = `0 of ${jobs.length} runs`;
   bench = runPool(jobs, (done, total) => {
-    benchStatus.textContent = `${done} / ${total}`;
+    benchStatus.textContent = `${done} of ${total} runs`;
   });
   bench.done
     .then((results) => {
@@ -401,7 +411,7 @@ function startBench(): void {
     })
     .finally(() => {
       bench = null;
-      runBtn.textContent = 'run';
+      runBtn.textContent = RUN_LABEL;
     });
 }
 
@@ -410,7 +420,10 @@ function showResults({ p, seeds, trips, results }: { p: Params; seeds: number; t
     const perPolicy = results.filter((r) => r.policy === policy).map((r) => r.trips);
     return { policy, est: METRICS.map((m) => bootstrap(perSeed(perPolicy, m))) };
   });
-  const contenders = rows.filter((r) => r.policy !== 'straight');
+  const BUMPS = METRICS.findIndex((m) => m.key === 'bumps');
+  const contenders = rows.filter((r) => r.policy !== 'straight').sort((a, b) => a.est[BUMPS].mean - b.est[BUMPS].mean);
+  const baselineRow = rows.find((r) => r.policy === 'straight');
+  const ranked = baselineRow ? [...contenders, baselineRow] : contenders;
   const best = METRICS.map((m, k) => {
     const means = contenders.map((r) => r.est[k].mean).filter(Number.isFinite);
     const top = m.better === 'low' ? Math.min(...means) : Math.max(...means);
@@ -426,7 +439,7 @@ function showResults({ p, seeds, trips, results }: { p: Params; seeds: number; t
     head.append(th);
   }
   table.append(head);
-  for (const { policy, est } of rows) {
+  for (const { policy, est } of ranked) {
     const baseline = policy === 'straight';
     const tr = el('tr', baseline ? 'baseline' : undefined);
     tr.append(el('th', undefined, baseline ? `${POLICY_LABEL[policy]} (baseline)` : POLICY_LABEL[policy]));
@@ -434,23 +447,44 @@ function showResults({ p, seeds, trips, results }: { p: Params; seeds: number; t
       const e = est[k];
       const td = el('td');
       const top = el('span', !baseline && e.mean === best[k] ? 'best' : undefined, Number.isFinite(e.mean) ? e.mean.toFixed(m.digits) : '–');
-      td.append(top, el('small', undefined, Number.isFinite(e.lo) ? `${e.lo.toFixed(m.digits)}–${e.hi.toFixed(m.digits)}` : ''));
+      td.append(top, el('small', undefined, Number.isFinite(e.lo) ? `${e.lo.toFixed(m.digits)} to ${e.hi.toFixed(m.digits)}` : ''));
       tr.append(td);
     });
     table.append(tr);
   }
   const sc = SCENARIOS[p.scenario];
   dialogBody.replaceChildren(
+    verdict(contenders, baselineRow, BUMPS),
     el(
       'p',
       'note',
       `${sc.label}, ${p.people} people, crowd steering by ${POLICY_LABEL[p.crowdPolicy].toLowerCase()}, ${pct(p.distracted)} not looking. ` +
         `Your speed ${p.you.speed} m/s, reaction delay ${p.you.delay} s${p.you.delay > 0 && p.you.extrapolate ? ' (extrapolated)' : ''}, field of view ${p.you.fov}°. ${seeds} seeds × ${trips} trip(s). ` +
-        'Small text is the 95% interval. Where intervals overlap, treat the difference as noise. The straight-line baseline is not ranked. Bumps count any contact, including people who walk into you.',
+        'Rows are sorted by bumps. Small text is the 95% interval: where intervals overlap, treat the difference as noise. Bumps count any contact, including people who walk into you.',
     ),
     table,
   );
   dialog.showModal();
+}
+
+type Row = { policy: AutoPolicyId; est: Estimate[] };
+
+function verdict(contenders: readonly Row[], baseline: Row | undefined, k: number): HTMLElement {
+  const p = el('p', 'verdict');
+  const top = contenders[0];
+  if (!top || !Number.isFinite(top.est[k].mean)) return p;
+  const e = top.est[k];
+  const tied = contenders.slice(1).filter((r) => r.est[k].lo <= e.hi);
+  const names = tied.map((r) => POLICY_LABEL[r.policy]);
+  const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+  const base = baseline ? ` Walking straight: ${baseline.est[k].mean.toFixed(2)}.` : '';
+  const rest = tied.length === 0 ? ' Clearly ahead of the others.' : ` ${list} ${tied.length > 1 ? 'are' : 'is'} within noise of it.`;
+  if (baseline && baseline.est[k].hi < e.lo) {
+    p.append(el('b', undefined, `Walking straight bumps least here: ${baseline.est[k].mean.toFixed(2)} per trip.`), ` Every avoiding strategy does worse. The best of them is ${POLICY_LABEL[top.policy]}, at ${e.mean.toFixed(2)}.`);
+    return p;
+  }
+  p.append(el('b', undefined, `Fewest bumps: ${POLICY_LABEL[top.policy]}, ${e.mean.toFixed(2)} per trip.`), rest + base);
+  return p;
 }
 
 dialogClose.addEventListener('click', () => dialog.close());
@@ -499,7 +533,6 @@ window.addEventListener('blur', () => {
 const BUDGET_MS = 14;
 let last = performance.now();
 let acc = 0;
-let stepMs = 0;
 let simRate = 1;
 let hudAt = 0;
 
@@ -526,15 +559,15 @@ function frame(now: number): void {
         break;
       }
     }
-    if (stepped > 0) stepMs = 0.9 * stepMs + (0.1 * (performance.now() - t0)) / stepped;
     if (real > 0) simRate = 0.95 * simRate + (0.05 * (stepped * DT)) / real;
   }
   const [ir, ib, it] = insets();
+  legend.style.bottom = `${ib + 12}px`;
   renderer.layout(world, ir, ib, it);
   renderer.draw(world, paused ? 1 : acc / DT, overlays);
-  if (now - hudAt > 120) {
+  if (now - hudAt > 100) {
     hudAt = now;
-    drawHud();
+    drawHud(now);
   }
   requestAnimationFrame(frame);
 }
@@ -543,39 +576,40 @@ function fmt(v: number, d: number): string {
   return Number.isFinite(v) ? v.toFixed(d) : '–';
 }
 
-function drawHud(): void {
+let shownBumps = -1;
+let flashUntil = 0;
+
+function setLine(node: HTMLElement, text: string): void {
+  node.textContent = text || '\u00a0';
+}
+
+function drawHud(now: number): void {
   const tr = world.trip;
   const done = tr.results;
-  const lines: string[] = [`t ${fmt(world.t, 1)} s · ${world.n - 1} people · ${fmt(stepMs, 2)} ms/step · ${paused ? 'paused' : `${fmt(simRate, 2)}×`}`];
-  if (tr.active) {
-    const closest = tr.minClear >= 1.5 ? '≥ 1.5' : fmt(tr.minClear, 2);
-    lines.push(`trip ${fmt(tr.time, 1)} s of ~${fmt(tr.ideal, 0)} s · bumps ${tr.collisions} · closest ${closest} m`);
-  } else {
-    lines.push(params.scenario === 'scramble' && params.waves && !world.green ? 'waiting for the signal' : 'between trips');
+  const lastTrip = done[done.length - 1];
+  let bumps = tr.collisions;
+  let label = 'bumps this trip';
+  if (!tr.active) {
+    bumps = lastTrip ? lastTrip.collisions : 0;
+    label = params.scenario === 'scramble' && params.waves && !world.green ? 'waiting for the walk signal' : lastTrip ? 'bumps last trip' : 'getting ready';
   }
-  const th = renderer.threat;
-  lines.push(
-    Number.isFinite(th.ttc)
-      ? `next collision in ${fmt(th.ttc, 1)} s if nobody changes course · predicted pass ${th.mpd < 0 ? 'overlapping' : `${fmt(th.mpd, 2)} m apart`}`
-      : 'no collision course within 4 s',
-  );
+  if (tr.active && bumps > shownBumps && shownBumps >= 0) flashUntil = now + 500;
+  shownBumps = tr.active ? bumps : -1;
+  hudBumps.textContent = String(bumps);
+  hudBumps.classList.toggle('hit', now < flashUntil);
+  hudLabel.textContent = label;
+  setLine(hudTrip, tr.active ? `trip ${done.length + 1} · ${fmt(tr.time, 0)} s, about ${fmt(tr.ideal, 0)} s without anyone in the way` : '');
   if (done.length > 0) {
-    let bumps = 0;
-    let delay = 0;
-    let detour = 0;
-    for (const t of done) {
-      bumps += t.collisions;
-      delay += t.time / t.ideal - 1;
-      detour += t.path / t.dist - 1;
-    }
-    const n = done.length;
-    const lastTrip = done[n - 1];
-    lines.push(`${n} trip${n > 1 ? 's' : ''} · ${fmt(bumps / n, 2)} bumps/trip · delay ${fmt((100 * delay) / n, 0)}% · detour ${fmt((100 * detour) / n, 1)}%`);
-    lines.push(`last: ${fmt(lastTrip.time, 1)} s, ${lastTrip.collisions} bumps${lastTrip.timeout ? ', timed out' : ''}`);
-  } else {
-    lines.push('no finished trips yet', '');
-  }
-  hud.textContent = lines.join('\n');
+    let sum = 0;
+    for (const t of done) sum += t.collisions;
+    setLine(hudAvg, `average ${fmt(sum / done.length, 2)} bumps per trip over ${done.length} trip${done.length > 1 ? 's' : ''}`);
+  } else setLine(hudAvg, 'average appears after the first trip');
+  const th = renderer.threat;
+  setLine(hudThreat, overlays.threats && Number.isFinite(th.ttc) ? `collision course: contact in ${fmt(th.ttc, 1)} s unless someone turns` : '');
+  const steer = params.you.policy === 'manual' ? 'steer with arrow keys or WASD, Shift to slow down' : '';
+  const slow = !paused && simRate < 0.9 ? `running at ${fmt(simRate, 1)}× real time` : '';
+  setLine(hudStatus, paused ? 'paused · space to resume' : [steer, slow].filter(Boolean).join(' · '));
+  legendStanding.hidden = !(params.scenario === 'plaza' && params.standing > 0);
 }
 
 requestAnimationFrame(frame);

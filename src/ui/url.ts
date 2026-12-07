@@ -1,4 +1,5 @@
 import { AUTO_POLICIES, POLICIES, SCENARIO_IDS, defaultParams, type Params } from '../sim/params';
+import { SCENARIOS } from '../sim/scenarios';
 
 type Leaf = number | string | boolean;
 type Tree = { [k: string]: Leaf | Tree };
@@ -52,8 +53,16 @@ function assign(obj: Tree, path: string, raw: string): void {
   }
 }
 
+function defaultsFor(p: Params): Params {
+  const d = defaultParams();
+  d.scenario = p.scenario;
+  d.people = SCENARIOS[p.scenario].people;
+  return d;
+}
+
 export function encodeParams(p: Params): string {
-  const base = leaves(asTree(defaultParams()), '', new Map());
+  const base = leaves(asTree(defaultsFor(p)), '', new Map());
+  base.set('scenario', defaultParams().scenario);
   const now = leaves(asTree(p), '', new Map());
   const q = new URLSearchParams();
   for (const [k, v] of now) {
@@ -66,6 +75,9 @@ export function encodeParams(p: Params): string {
 export function decodeParams(s: string): Params {
   const p = defaultParams();
   const tree = asTree(p);
-  for (const [k, v] of new URLSearchParams(s)) assign(tree, k, v);
+  const q = new URLSearchParams(s);
+  for (const [k, v] of q) assign(tree, k, v);
+  const sc = SCENARIOS[p.scenario];
+  p.people = q.has('people') ? Math.min(sc.maxPeople, Math.max(1, Math.round(p.people))) : sc.people;
   return p;
 }

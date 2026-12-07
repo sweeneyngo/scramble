@@ -3,6 +3,7 @@ import { runJob } from '../src/bench/run';
 import { ARRIVE_STOP, GOAL_POINT, KIND_STANDING, SPEED_CAP } from '../src/sim/constants';
 import { AUTO_POLICIES, SCENARIO_IDS, defaultParams, type AutoPolicyId, type ScenarioId } from '../src/sim/params';
 import { mulberry32 } from '../src/sim/rng';
+import { SCENARIOS } from '../src/sim/scenarios';
 import { Trip } from '../src/sim/trip';
 import { World, integrate, stepWorld } from '../src/sim/world';
 import { decodeParams, encodeParams } from '../src/ui/url';
@@ -146,6 +147,17 @@ describe('url state', () => {
     expect(junk.you.policy).toBe('ttc');
     expect(junk.people).toBe(400);
     expect(junk.you.speed).toBe(1.1);
+  });
+
+  it('gives a place its own crowd size unless the link names one', () => {
+    for (const id of SCENARIO_IDS) {
+      const p = decodeParams(`scenario=${id}`);
+      expect(p.people).toBe(SCENARIOS[id].people);
+      expect(encodeParams(p)).toBe(id === 'scramble' ? '' : `scenario=${id}`);
+      expect(decodeParams(encodeParams(p))).toEqual(p);
+    }
+    expect(decodeParams('scenario=sidewalk&people=400').people).toBe(400);
+    expect(decodeParams('scenario=sidewalk&people=99999').people).toBe(SCENARIOS.sidewalk.maxPeople);
   });
 });
 

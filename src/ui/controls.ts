@@ -135,11 +135,26 @@ function mountOne(c: Control, onChange: () => void): { row: HTMLElement; refresh
   };
 }
 
-export function mountSection(title: string, controls: readonly Control[], onChange: () => void): Mounted {
+export interface More {
+  label: string;
+  controls: readonly Control[];
+  extra?: readonly HTMLElement[];
+}
+
+export function mountSection(title: string, controls: readonly Control[], onChange: () => void, more?: More): Mounted {
   const root = el('section');
-  root.append(el('h2', undefined, title));
+  if (title) root.append(el('h2', undefined, title));
   const rows = controls.map((c) => ({ c, ...mountOne(c, onChange) }));
   for (const r of rows) root.append(r.row);
+  if (more) {
+    const details = el('details', 'more');
+    details.append(el('summary', undefined, more.label));
+    const inner = more.controls.map((c) => ({ c, ...mountOne(c, onChange) }));
+    for (const r of inner) details.append(r.row);
+    details.append(...(more.extra ?? []));
+    root.append(details);
+    rows.push(...inner);
+  }
   return {
     root,
     refresh() {
