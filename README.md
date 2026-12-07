@@ -8,7 +8,7 @@ scramble is a static TypeScript site: a typed-array crowd simulation, a canvas r
 ## How it works
 
 - **The crowd.** Everyone else walks with the time-to-collision model by default (switchable live). Each person has a preferred speed drawn from N(1.34, 0.26) m/s and a body radius of 0.20–0.26 m. A configurable share are *not looking*: they walk straight at their goal and never yield. In the plaza, some people stand still.
-- **You.** The orange walker steers with one of five strategies, or you steer it yourself with the arrow keys:
+- **You.** The orange walker steers with one of six strategies, or you steer it yourself with the arrow keys:
 
   | Strategy | Source | Idea |
   |---|---|---|
@@ -17,6 +17,7 @@ scramble is a static TypeScript site: a typed-array crowd simulation, a canvas r
   | Time-to-collision | Karamouzas, Skinner & Guy 2014 | Repulsion grows as the *predicted time to collision* τ shrinks, E ∝ τ⁻² e^(−τ/τ₀). Fit to real crowd data. |
   | ORCA | van den Berg et al. 2011 | Pick the velocity nearest your goal that stays collision-free for a time horizon, assuming others take half the effort. |
   | Vision heuristic | Moussaïd, Helbing & Theraulaz 2011 | Pick the heading that gets you closest to the goal before first contact, and cap your speed to keep a safe gap. |
+  | Look-ahead | van den Berg et al. 2008 (RVO sampling cost) | Try 55 velocities (18 headings × 3 speeds, plus standing still). Assume everyone keeps walking as they are, and take the velocity that best trades progress against the soonest predicted contact within 3 s. |
 
 - **Human limits.** Every strategy goes through the same body: a maximum acceleration, a field of view, an attention range, personal space, and a *reaction delay*. With a delay you steer on where people were that long ago. Turn on *extrapolate* to project each person forward by velocity × delay first.
 - **Physics.** Fixed 40 Hz steps with semi-implicit Euler integration. Overlapping bodies are separated and lose their closing velocity, so a bump is a real contact event, not just a number.
@@ -41,7 +42,7 @@ Default settings (TTC crowd, 10% not looking, no reaction delay). 32 dev seeds �
 - **Other people's attention matters as much as yours.** With nobody looking at their phone, bumps in the scramble fall by roughly half for TTC (1.86 → 0.70) and vision (1.56 → 0.89).
 - **Reaction time hurts, prediction claws it back.** A 0.4 s delay roughly doubles or triples bumps in the scramble (TTC 1.86 → 6.45, ORCA 1.03 → 3.03, vision 1.56 → 3.44). Extrapolating by velocity × delay recovers part of it (TTC → 3.13, ORCA → 2.05, vision → 2.92).
 
-These are exploratory numbers on dev seeds 1–32. The in-app comparison uses seeds from 1000 up. Before treating a difference as settled, rerun it on fresh seeds (`--seed0=10000`) and check that the intervals don't overlap. The crowd here walks by TTC, so a TTC walker is among its own kind. Try a different crowd model before generalising.
+These are exploratory numbers on dev seeds 1–32. The in-app comparison uses seeds from 1000 up. Before treating a difference as settled, write down the decision rule, then rerun it once on a fresh seed block and log the read in [docs/holdout.md](docs/holdout.md). Seeds 10000–10031 are spent, so the next block starts at `--seed0=10032`. The crowd here walks by TTC, so a TTC walker is among its own kind. Try a different crowd model before generalising.
 
 ## Performance
 
@@ -53,8 +54,9 @@ Benchmarking was performed on a 12th Gen Intel Core i7-1270P under Node 23 on th
 | Time-to-collision | 1.25 ms | 0.91 ms | 0.70 ms | 0.70 ms |
 | ORCA | 1.53 ms | 1.16 ms | 0.92 ms | 0.89 ms |
 | Vision heuristic | 9.80 ms | 7.15 ms | 5.85 ms | 5.80 ms |
+| Look-ahead | 12.2 ms | 8.95 ms | 6.28 ms | 7.09 ms |
 
-At the default TTC crowd, real time uses about 5% of one core. The vision heuristic scores ~70 headings per walker every step, so it's costly as a whole-crowd model but cheap for one walker. The comparison benchmark runs 160 simulations (5 strategies × 32 seeds, 2 trips each) in about 45–70 s on 15 threads.
+At the default TTC crowd, real time uses about 5% of one core. The vision heuristic scores ~70 headings per walker every step, and look-ahead scores 55 velocities. Both are costly as whole-crowd models but cheap for one walker. The comparison benchmark runs 192 simulations (6 strategies × 32 seeds, 2 trips each) in about a minute on 15 threads.
 
 ---
 
@@ -80,10 +82,18 @@ pnpm dev
 space            pause
 R                restart
 N                new seed
+B                replay your last bump (again to return)
 arrows / WASD    steer (strategy "You steer"), Shift to slow down
 ```
 
 Every setting is mirrored in the URL, so a configuration can be shared as a link.
+
+Three tools help you see *why* bumps happen:
+- **Replay bump** rewinds the last 3 s before your most recent bump and plays them at a third of the speed. The person you hit is ringed.
+- **Ghost** runs a second you in the same crowd and seed with another strategy. It's drawn dashed, and both bump counts sit in the legend.
+- **Bump spots** (under display) marks where you've bumped since the last restart. The comparison also draws a bump map for each strategy under its table.
+
+The ghost's crowd reacts to the ghost, not to you, so the two crowds drift apart over time. Compare the counts over a few minutes, not single encounters.
 
 Run the headless comparison from the command line. It uses the same simulation code, on worker threads:
 
@@ -112,6 +122,14 @@ pnpm oracle --seeds=16 --trips=2   # a planner that sees the future, as a ceilin
 ```
 
 On dev seeds 1–16 at default settings, the oracle replans every 0.25 s by simulating 19 heading and speed choices 2 s ahead on a copy of the world. It averages **0.05 bumps per trip** with 6% delay, against 0.88 for the best strategies (TTC and vision). About 94% of their bumps are avoidable in principle. The taxonomy shows where they come from: with TTC and vision, 66–76% of bumps are closed by the *other* walker, mostly phone users arriving from behind or the side.
+
+What closes part of that gap, and what doesn't (pooled over all four scenes, 2 trips per seed; full numbers in [docs/holdout.md](docs/holdout.md)):
+
+- **Blindness isn't the problem.** Seeing 360° instead of 200° doesn't reduce bumps for any strategy. TTC goes 0.88 → 0.81, within noise; vision and ORCA get worse.
+- **Look-ahead cuts bumps by a third.** Scoring sampled velocities against straight-line predictions gives 0.62–0.63 bumps per trip on every seed block, against 0.88–0.95 for TTC. Delay is about the same (32–35% vs 26–32%), and it weaves less than half as much (15 vs 40 °/s).
+  - On the held-back seeds 10000–10031 the paired difference was −0.33 [−0.80, +0.02]. The pre-committed rule needed the interval to exclude zero, so **look-ahead is opt-in and TTC stays the default** until a fresh, larger block confirms it.
+- **Assuming others share the dodge backfires.** Reciprocal prediction, where people are assumed to take 30–50% of the avoidance as in RVO, raises bumps to 1.4–2.1 and triples them on the sidewalk. Phone users never yield, and the planner bets on them.
+- **What's left is reaction modelling.** The oracle wins by knowing how attentive walkers will respond to *you*. Straight-line prediction treats them as obstacles that won't move, which costs delay; reciprocal prediction trusts everyone, which costs bumps. Telling the two kinds of walker apart is the open problem.
 
 ## Deployment
 

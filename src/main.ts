@@ -1,7 +1,6 @@
 import './style.css';
 import { runPool, type Run } from './bench/pool';
-import type { Job, JobResult } from './bench/run';
-import { METRICS, bootstrap, perSeed, type Estimate } from './bench/stats';
+import type { Job } from './bench/run';
 import { DT } from './sim/constants';
 import {
   AUTO_POLICIES,
@@ -23,6 +22,8 @@ import { SCENARIOS } from './sim/scenarios';
 import { World, stepWorld } from './sim/world';
 import { chk, el, mountSection, num, type Control } from './ui/controls';
 import { Renderer, type Overlays } from './ui/render';
+import { renderResults } from './ui/results';
+import { Tape } from './ui/tape';
 import { decodeParams, encodeParams } from './ui/url';
 
 function must<T extends Element>(selector: string, type: { new (): T; prototype: T }): T {
@@ -35,6 +36,9 @@ const canvas = must('#view', HTMLCanvasElement);
 const panel = must('#panel', HTMLElement);
 const legend = must('#legend', HTMLElement);
 const legendStanding = must('#legend .standing', HTMLElement);
+const legendYou = must('#legend .you-label', HTMLElement);
+const legendGhost = must('#legend .ghost', HTMLElement);
+const legendGhostLabel = must('#legend .ghost span', HTMLElement);
 const dialog = must('#results', HTMLDialogElement);
 const dialogBody = must('#results .body', HTMLElement);
 must('#results button', HTMLButtonElement).addEventListener('click', () => {
@@ -42,9 +46,20 @@ must('#results button', HTMLButtonElement).addEventListener('click', () => {
 });
 
 const params: Params = decodeParams(location.search.slice(1));
+const ghostOf: { policy: AutoPolicyId | 'none' } = { policy: 'none' };
+function makeGhost(): World | null {
+  if (ghostOf.policy === 'none') return null;
+  const p = cloneParams(params);
+  p.you.policy = ghostOf.policy;
+  return new World(p);
+}
 let world = new World(params);
+let ghost = makeGhost();
+let tape = new Tape(world.cap);
+let screen = new World(params, world.cap);
+let replay: { j: number; bump: number; t: number; end: number } | null = null;
 const renderer = new Renderer(canvas);
-const overlays: Overlays = { trail: true, sight: true, threats: true, goal: true };
+const overlays: Overlays = { trail: true, sight: true, threats: true, goal: true, spots: false };
 const run = { speed: 1, paused: false, seeds: 16, trips: 2 };
 let bench: Run | null = null;
 let urlTimer = 0;
@@ -59,6 +74,10 @@ function syncUrl(): void {
 
 function rebuild(): void {
   world = new World(params);
+  ghost = makeGhost();
+  tape = new Tape(world.cap);
+  screen = new World(params, world.cap);
+  replay = null;
   renderer.resetTrail();
   updateManual();
   syncUrl();
@@ -112,6 +131,17 @@ const youMain: Control[] = [
       if (isPolicyId(v)) you.policy = v;
     },
   },
+  {
+    kind: 'sel',
+    label: 'ghost',
+    hint: 'A second you in the same crowd, steering another way. Drawn dashed; the bump counts sit in the legend.',
+    options: () => [['none', 'none'] as const, ...AUTO_POLICIES.map((id) => [id, POLICY_LABEL[id]] as const)],
+    get: () => ghostOf.policy,
+    set: (v) => {
+      if (v === 'none' || isAutoPolicyId(v)) ghostOf.policy = v;
+      ghost = makeGhost();
+    },
+  },
   num(you, 'speed', 'walking speed', { min: 0.6, max: 2, step: 0.02, unit: ' m/s' }),
   num(you, 'delay', 'reaction delay', { min: 0, max: 1, step: 0.05, unit: ' s', hint: 'You see where people were this long ago. Humans: about 0.2–0.5 s.' }),
   chk(you, 'extrapolate', 'extrapolate what you saw', { visible: () => you.delay > 0, hint: 'Project each person forward by velocity × delay before steering.' }),
@@ -141,6 +171,7 @@ const view: Control[] = [
   chk(overlays, 'sight', 'field of view'),
   chk(overlays, 'threats', 'collision lines'),
   chk(overlays, 'goal', 'goal'),
+  chk(overlays, 'spots', 'bump spots', { hint: 'Where you bumped into someone since the last restart.' }),
 ];
 
 function button(text: string, onClick: () => void, cls?: string): HTMLButtonElement {
@@ -177,9 +208,11 @@ const sections = [
 ];
 
 const pauseBtn = button('pause', togglePause);
+const replayBtn = Object.assign(button('replay bump', toggleReplay), { disabled: true });
 const transport = el('div', 'transport');
 transport.append(
   pauseBtn,
+  replayBtn,
   button('restart', rebuild),
   button('new crowd', () => {
     params.seed++;
@@ -205,6 +238,16 @@ function togglePause(): void {
   pauseBtn.textContent = run.paused ? 'play' : 'pause';
 }
 
+function toggleReplay(): void {
+  const b = tape.bumps.at(-1);
+  if (replay || !b) {
+    replay = null;
+    return;
+  }
+  const [from, end] = tape.span(b.t - 3, b.t + 1);
+  replay = { j: b.j, bump: b.t, t: from, end };
+}
+
 function startBench(): void {
   if (bench) {
     bench.cancel();
@@ -212,76 +255,21 @@ function startBench(): void {
   }
   const snapshot = cloneParams(params);
   const { seeds, trips } = run;
-  const jobs: Job[] = AUTO_POLICIES.flatMap((policy) => Array.from({ length: seeds }, (_, s) => ({ params: snapshot, policy, seed: 1000 + s, trips })));
+  const jobs: Job[] = AUTO_POLICIES.flatMap((policy) => Array.from({ length: seeds }, (_, s) => ({ params: snapshot, policy, seed: 1000 + s, trips, log: true })));
   runBtn.textContent = `cancel · 0/${jobs.length}`;
   bench = runPool(jobs, (done, total) => {
     runBtn.textContent = `cancel · ${done}/${total}`;
   });
   bench.done
     .then((results) => {
-      showResults(snapshot, seeds, trips, results);
+      renderResults(dialogBody, { params: snapshot, seeds, trips }, results);
+      dialog.showModal();
     })
     .catch(() => undefined)
     .finally(() => {
       bench = null;
       runBtn.textContent = RUN_LABEL;
     });
-}
-
-type Row = { policy: AutoPolicyId; est: Estimate[] };
-const BUMPS = METRICS.findIndex((m) => m.key === 'bumps');
-
-function verdict(contenders: readonly Row[], baseline: Row | undefined): HTMLElement {
-  const p = el('p', 'verdict');
-  const top = contenders[0];
-  if (!Number.isFinite(top.est[BUMPS].mean)) return p;
-  const e = top.est[BUMPS];
-  const f = (r: Row): string => r.est[BUMPS].mean.toFixed(2);
-  if (baseline && baseline.est[BUMPS].hi < e.lo) {
-    p.append(el('b', undefined, `Walking straight bumps least: ${f(baseline)} per trip.`), ` Best avoider: ${POLICY_LABEL[top.policy]}, ${f(top)}.`);
-    return p;
-  }
-  const tied = contenders.slice(1).filter((r) => r.est[BUMPS].lo <= e.hi).map((r) => POLICY_LABEL[r.policy]);
-  p.append(el('b', undefined, `Fewest bumps: ${POLICY_LABEL[top.policy]}, ${f(top)} per trip.`), tied.length > 0 ? ` Within noise: ${tied.join(', ')}.` : ' Clearly ahead.');
-  return p;
-}
-
-function cell(e: Estimate, digits: number, best: boolean): HTMLElement {
-  const td = el('td');
-  td.append(
-    el('span', best ? 'best' : undefined, Number.isFinite(e.mean) ? e.mean.toFixed(digits) : '–'),
-    el('small', undefined, Number.isFinite(e.lo) ? `${e.lo.toFixed(digits)} to ${e.hi.toFixed(digits)}` : ''),
-  );
-  return td;
-}
-
-function showResults(p: Params, seeds: number, trips: number, results: readonly JobResult[]): void {
-  const rows: Row[] = AUTO_POLICIES.map((policy) => ({ policy, est: METRICS.map((m) => bootstrap(perSeed(results.filter((r) => r.policy === policy).map((r) => r.trips), m))) }));
-  const baseline = rows.find((r) => r.policy === 'straight');
-  const contenders = rows.filter((r) => r.policy !== 'straight').toSorted((a, b) => a.est[BUMPS].mean - b.est[BUMPS].mean);
-  const best = METRICS.map((m, k) => {
-    const means = contenders.map((r) => r.est[k].mean);
-    const top = m.better === 'low' ? Math.min(...means) : Math.max(...means);
-    return means.filter((v) => v === top).length === 1 ? top : NaN;
-  });
-  const table = el('table');
-  const head = el('tr');
-  head.append(el('th', undefined, 'strategy'));
-  for (const m of METRICS) {
-    const th = Object.assign(el('th'), { title: m.hint });
-    th.append(el('span', undefined, m.label), el('small', undefined, m.unit));
-    head.append(th);
-  }
-  table.append(head);
-  for (const { policy, est } of baseline ? [...contenders, baseline] : contenders) {
-    const isBase = policy === 'straight';
-    const tr = el('tr', isBase ? 'baseline' : undefined);
-    tr.append(el('th', undefined, POLICY_LABEL[policy]), ...METRICS.map((m, k) => cell(est[k], m.digits, !isBase && est[k].mean === best[k])));
-    table.append(tr);
-  }
-  const note = `${SCENARIOS[p.scenario].label}, ${p.people} people, ${seeds} crowds × ${trips} trip${trips > 1 ? 's' : ''}. Small text: 95% interval.`;
-  dialogBody.replaceChildren(verdict(contenders, baseline), el('p', 'note', note), table);
-  dialog.showModal();
 }
 
 const keys = new Set<string>();
@@ -297,6 +285,7 @@ const STEER = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyA'
 const SHORTCUT: Partial<Record<string, () => void>> = {
   Space: togglePause,
   KeyR: rebuild,
+  KeyB: toggleReplay,
   KeyN: () => {
     params.seed++;
     rebuild();
@@ -323,26 +312,58 @@ window.addEventListener('blur', () => {
 });
 
 const BUDGET_MS = 14;
+const REPLAY_SPEED = 0.35;
+
+function advance(real: number): void {
+  acc += real * run.speed;
+  const t0 = performance.now();
+  while (acc >= DT) {
+    stepWorld(world);
+    tape.record(world);
+    if (ghost) {
+      Object.assign(ghost.params.you, you, { policy: ghost.params.you.policy });
+      stepWorld(ghost);
+    }
+    acc -= DT;
+    if (performance.now() - t0 > BUDGET_MS) acc = 0;
+  }
+}
+
+function rewind(real: number): void {
+  if (!replay) return;
+  replay.t += real * REPLAY_SPEED;
+  if (replay.t > replay.end) replay = null;
+}
+
+function paint(): void {
+  if (replay) {
+    tape.play(replay.t, screen, replay.bump);
+    renderer.draw(screen, 1, { ...overlays, trail: false }, { spots: [], ghost: null, mark: replay.j });
+  } else renderer.draw(world, run.paused ? 1 : acc / DT, overlays, { spots: tape.bumps, ghost, mark: 0 });
+  showLegend();
+}
+
+function showLegend(): void {
+  legendYou.textContent = ghost ? `you · ${world.trip.bumps} bumps` : 'you';
+  legendGhost.hidden = !ghost;
+  if (ghost) legendGhostLabel.textContent = `${POLICY_LABEL[ghost.params.you.policy]} · ${ghost.trip.bumps} bumps`;
+  replayBtn.textContent = replay ? 'back to live' : 'replay bump';
+  replayBtn.disabled = !replay && tape.bumps.length === 0;
+}
+
 let last = performance.now();
 let acc = 0;
 
 function frame(now: number): void {
   const real = Math.min(0.1, (now - last) / 1000);
   last = now;
-  if (!run.paused) {
-    acc += real * run.speed;
-    const t0 = performance.now();
-    while (acc >= DT) {
-      stepWorld(world);
-      acc -= DT;
-      if (performance.now() - t0 > BUDGET_MS) acc = 0;
-    }
-  }
+  if (replay) rewind(real);
+  else if (!run.paused) advance(real);
   const r = panel.getBoundingClientRect();
   const wide = r.left > window.innerWidth * 0.4;
   const bottom = wide ? 0 : window.innerHeight - r.top;
   renderer.layout(world, wide ? window.innerWidth - r.left : 0, bottom + legend.offsetHeight);
-  renderer.draw(world, run.paused ? 1 : acc / DT, overlays);
+  paint();
   legend.style.bottom = `${bottom + 12}px`;
   legendStanding.hidden = !(params.scenario === 'plaza' && params.standing > 0);
   requestAnimationFrame(frame);

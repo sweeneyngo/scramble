@@ -1,29 +1,20 @@
 import { GOAL_DIR, KIND_CROWD, KIND_DISTRACTED, KIND_STANDING } from '../sim/constants';
 import { timeToCollision } from '../sim/policies';
-import { SIGNAL } from '../sim/scenarios';
-import type { ScenarioId } from '../sim/params';
 import type { World } from '../sim/world';
+import { drawBackdrop, readPalette, type Palette, type Spot } from './scene';
 
 export interface Overlays {
   trail: boolean;
   sight: boolean;
   threats: boolean;
   goal: boolean;
+  spots: boolean;
 }
 
-interface Palette {
-  bg: string;
-  ink: string;
-  dim: string;
-  faint: string;
-  accent: string;
-  warn: string;
-}
-
-function readPalette(): Palette {
-  const css = getComputedStyle(document.documentElement);
-  const v = (name: string): string => css.getPropertyValue(name).trim();
-  return { bg: v('--bg'), ink: v('--ink'), dim: v('--dim'), faint: v('--faint'), accent: v('--accent'), warn: v('--warn') };
+export interface Extras {
+  readonly spots: readonly Spot[];
+  readonly ghost: World | null;
+  readonly mark: number;
 }
 
 const TRAIL = 900;
@@ -92,84 +83,74 @@ export class Renderer {
     return this.oy - y * this.scale;
   }
 
-  draw(w: World, alpha: number, ov: Overlays): void {
+  draw(w: World, alpha: number, ov: Overlays, ex: Extras): void {
     const ctx = this.ctx;
     const pal = this.palette;
     ctx.fillStyle = pal.bg;
     ctx.fillRect(0, 0, this.cssW, this.cssH);
-    this.backdrop(w);
-    this.recordTrail(w);
-    if (ov.trail) this.drawTrail(w);
+    drawBackdrop(w, { ctx: this.ctx, palette: this.palette, scale: this.scale, sx: (x) => this.sx(x), sy: (y) => this.sy(y) });
+    if (ov.spots) this.drawSpots(w, ex.spots);
+    if (ov.trail) {
+      this.recordTrail(w);
+      this.drawTrail(w);
+    }
     if (ov.sight) this.drawSight(w);
     if (ov.threats) this.drawThreats(w);
     this.drawPeople(w, alpha);
+    if (ex.ghost) this.drawGhost(ex.ghost, alpha);
+    if (ex.mark > 0) this.drawMark(w, ex.mark);
     this.drawYou(w, alpha, ov.goal);
   }
 
-  private backdrop(w: World): void {
-    this.ctx.lineWidth = 1;
-    this.ctx.strokeStyle = this.palette.faint;
-    this.ctx.fillStyle = this.palette.faint;
-    this.backdrops[w.scenario.id](w);
-  }
-
-  private readonly backdrops: Record<ScenarioId, (w: World) => void> = {
-    scramble: (w) => {
-      this.scrambleBackdrop(w);
-    },
-    sidewalk: (w) => {
-      const ctx = this.ctx;
-      ctx.strokeStyle = this.palette.dim;
-      ctx.beginPath();
-      for (const y of w.scenario.corridor ?? []) {
-        ctx.moveTo(this.sx(0), this.sy(y));
-        ctx.lineTo(this.sx(w.scenario.width), this.sy(y));
-      }
-      ctx.stroke();
-    },
-    cross: (w) => {
-      const [lo, hi] = SIGNAL.band;
-      const { width, height } = w.scenario;
-      this.ctx.globalAlpha = 0.35;
-      this.ctx.fillRect(this.sx(0), this.sy(hi), width * this.scale, (hi - lo) * this.scale);
-      this.ctx.fillRect(this.sx(lo), this.sy(height), (hi - lo) * this.scale, height * this.scale);
-      this.ctx.globalAlpha = 1;
-    },
-    plaza: (w) => {
-      this.ctx.strokeRect(this.sx(0), this.sy(w.scenario.height), w.scenario.width * this.scale, w.scenario.height * this.scale);
-    },
-  };
-
-  private scrambleBackdrop(w: World): void {
+  private drawSpots(w: World, spots: readonly Spot[]): void {
     const ctx = this.ctx;
-    const s = this.scale;
-    const C = SIGNAL.corner;
-    const S = SIGNAL.size;
-    ctx.globalAlpha = 0.5;
-    for (const [x, y] of [
-      [0, 0],
-      [S - C, 0],
-      [S - C, S - C],
-      [0, S - C],
-    ] as const) {
-      ctx.fillRect(this.sx(x), this.sy(y + C), C * s, C * s);
+    ctx.fillStyle = this.palette.warn;
+    ctx.globalAlpha = 0.16;
+    for (const p of spots) {
+      ctx.beginPath();
+      ctx.arc(this.sx(this.wrapX(w, p.x)), this.sy(p.y), 0.7 * this.scale, 0, TAU);
+      ctx.fill();
     }
     ctx.globalAlpha = 1;
-    ctx.setLineDash([2, 6]);
+  }
+
+  private drawGhost(g: World, alpha: number): void {
+    const ctx = this.ctx;
+    const jump = Math.abs(g.x[0] - g.prevX[0]) > 1;
+    const x = jump ? g.x[0] : g.prevX[0] + (g.x[0] - g.prevX[0]) * alpha;
+    const y = jump ? g.y[0] : g.prevY[0] + (g.y[0] - g.prevY[0]) * alpha;
+    const X = this.sx(this.wrapX(g, x));
+    const Y = this.sy(y);
+    const R = Math.max(3, g.r[0] * this.scale);
+    ctx.strokeStyle = this.palette.accent;
+    ctx.lineWidth = 1.75;
+    ctx.setLineDash([3, 2]);
     ctx.beginPath();
-    ctx.moveTo(this.sx(C), this.sy(C));
-    ctx.lineTo(this.sx(S - C), this.sy(S - C));
-    ctx.moveTo(this.sx(S - C), this.sy(C));
-    ctx.lineTo(this.sx(C), this.sy(S - C));
-    ctx.rect(this.sx(C), this.sy(S - C), (S - 2 * C) * s, (S - 2 * C) * s);
+    ctx.arc(X, Y, R, 0, TAU);
     ctx.stroke();
     ctx.setLineDash([]);
-    if (!w.params.waves) return;
-    ctx.font = '500 13px Allo, system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = w.green ? this.palette.ink : this.palette.dim;
-    ctx.fillText(`${w.green ? 'walk' : 'wait'} · ${Math.ceil(w.signalClock)}s`, this.sx(S / 2), this.sy(S / 2));
+    const since = g.t - g.trip.lastBump;
+    if (since >= 0 && since < 0.6) {
+      ctx.strokeStyle = this.palette.warn;
+      ctx.globalAlpha = 1 - since / 0.6;
+      ctx.beginPath();
+      ctx.arc(X, Y, R + 0.6 * since * this.scale + 3, 0, TAU);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  private drawMark(w: World, j: number): void {
+    const ctx = this.ctx;
+    const X = this.sx(this.wrapX(w, w.x[j]));
+    const Y = this.sy(w.y[j]);
+    ctx.strokeStyle = this.palette.warn;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(X, Y, (w.r[j] + 0.25) * this.scale, 0, TAU);
+    ctx.moveTo(X, Y);
+    ctx.lineTo(X + w.vx[j] * this.scale, Y - w.vy[j] * this.scale);
+    ctx.stroke();
   }
 
   private recordTrail(w: World): void {
@@ -322,7 +303,7 @@ export class Renderer {
       ctx.stroke();
     }
     const since = w.t - w.trip.lastBump;
-    if (since < 0.6) {
+    if (since >= 0 && since < 0.6) {
       ctx.strokeStyle = pal.warn;
       ctx.globalAlpha = 1 - since / 0.6;
       ctx.lineWidth = 2;
