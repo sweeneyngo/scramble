@@ -37,6 +37,7 @@ jobs:
       - name: Install and build
         run: |
           pnpm install --frozen-lockfile
+          pnpm lint
           pnpm test
           pnpm build
 

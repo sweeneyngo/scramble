@@ -3,7 +3,7 @@ import { DT } from '../src/sim/constants';
 import { Neighbors } from '../src/sim/neighbors';
 import { Lines, buildLines, solve } from '../src/sim/orca';
 import { DEFAULT_TUNING } from '../src/sim/params';
-import { socialForce, timeToCollision, ttcForce, vision, type Self, type Vec } from '../src/sim/policies';
+import { socialForce, timeToCollision, ttcForce, vision, type Self, type Steer } from '../src/sim/policies';
 import { mulberry32 } from '../src/sim/rng';
 
 function walker(over: Partial<Self> = {}): Self {
@@ -36,17 +36,18 @@ describe('time to collision', () => {
   });
 });
 
+const someoneAhead = (): Neighbors => one(4, 0.3, -1.3, 0);
+
 describe('steering pushes away from a near miss', () => {
-  const someoneAhead = () => one(4, 0.3, -1.3, 0);
-  const cases: [string, (s: Self, nb: Neighbors, out: Vec) => void][] = [
-    ['social force', (s, nb, out) => socialForce(s, nb, DEFAULT_TUNING, out)],
-    ['ttc', (s, nb, out) => ttcForce(s, nb, DEFAULT_TUNING, out)],
-    ['vision', (s, nb, out) => vision(s, nb, DEFAULT_TUNING, out)],
+  const cases: [string, Steer][] = [
+    ['social force', socialForce],
+    ['ttc', ttcForce],
+    ['vision', vision],
   ];
   for (const [name, f] of cases) {
     it(`${name} steers to the free side and does not speed up`, () => {
       const out = { x: 0, y: 0 };
-      f(walker(), someoneAhead(), out);
+      f(walker(), someoneAhead(), DEFAULT_TUNING, out);
       expect(out.y).toBeLessThan(0);
       expect(out.x).toBeLessThanOrEqual(1e-9);
     });

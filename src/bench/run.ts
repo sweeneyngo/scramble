@@ -31,7 +31,7 @@ export function runJob(job: Job): JobResult {
   w.trip.active = false;
   w.trip.results.length = 0;
   const events: BumpEvent[] = [];
-  if (job.log) w.trip.log = events;
+  if (job.log === true) w.trip.log = events;
   const limit = Math.round((job.trips * TRIP_BUDGET) / DT);
   for (let k = 0; k < limit && w.trip.results.length < job.trips; k++) stepWorld(w);
   return { policy: job.policy, seed: job.seed, trips: w.trip.results.slice(0, job.trips), events };

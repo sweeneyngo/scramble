@@ -1,6 +1,7 @@
 import { GOAL_DIR, KIND_CROWD, KIND_DISTRACTED, KIND_STANDING } from '../sim/constants';
 import { timeToCollision } from '../sim/policies';
 import { SIGNAL } from '../sim/scenarios';
+import type { ScenarioId } from '../sim/params';
 import type { World } from '../sim/world';
 
 export interface Overlays {
@@ -106,58 +107,69 @@ export class Renderer {
   }
 
   private backdrop(w: World): void {
-    const ctx = this.ctx;
-    const pal = this.palette;
-    const sc = w.scenario;
-    const s = this.scale;
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = pal.faint;
-    ctx.fillStyle = pal.faint;
-    if (sc.id === 'scramble') {
-      const C = SIGNAL.corner;
-      const S = SIGNAL.size;
-      ctx.globalAlpha = 0.5;
-      for (const [x, y] of [
-        [0, 0],
-        [S - C, 0],
-        [S - C, S - C],
-        [0, S - C],
-      ] as const) {
-        ctx.fillRect(this.sx(x), this.sy(y + C), C * s, C * s);
-      }
-      ctx.globalAlpha = 1;
-      ctx.setLineDash([2, 6]);
+    this.ctx.lineWidth = 1;
+    this.ctx.strokeStyle = this.palette.faint;
+    this.ctx.fillStyle = this.palette.faint;
+    this.backdrops[w.scenario.id](w);
+  }
+
+  private readonly backdrops: Record<ScenarioId, (w: World) => void> = {
+    scramble: (w) => {
+      this.scrambleBackdrop(w);
+    },
+    sidewalk: (w) => {
+      const ctx = this.ctx;
+      ctx.strokeStyle = this.palette.dim;
       ctx.beginPath();
-      ctx.moveTo(this.sx(C), this.sy(C));
-      ctx.lineTo(this.sx(S - C), this.sy(S - C));
-      ctx.moveTo(this.sx(S - C), this.sy(C));
-      ctx.lineTo(this.sx(C), this.sy(S - C));
-      ctx.rect(this.sx(C), this.sy(S - C), (S - 2 * C) * s, (S - 2 * C) * s);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      const label = w.green ? `walk · ${Math.ceil(w.signalClock)}s` : `wait · ${Math.ceil(w.signalClock)}s`;
-      ctx.font = '500 13px Allo, system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = w.green ? pal.ink : pal.dim;
-      if (w.params.waves) ctx.fillText(label, this.sx(S / 2), this.sy(S / 2));
-    } else if (sc.corridor) {
-      ctx.strokeStyle = pal.dim;
-      ctx.beginPath();
-      for (const y of sc.corridor) {
+      for (const y of w.scenario.corridor ?? []) {
         ctx.moveTo(this.sx(0), this.sy(y));
-        ctx.lineTo(this.sx(sc.width), this.sy(y));
+        ctx.lineTo(this.sx(w.scenario.width), this.sy(y));
       }
       ctx.stroke();
-    } else if (sc.id === 'cross') {
+    },
+    cross: (w) => {
       const [lo, hi] = SIGNAL.band;
-      ctx.globalAlpha = 0.35;
-      ctx.fillRect(this.sx(0), this.sy(hi), sc.width * s, (hi - lo) * s);
-      ctx.fillRect(this.sx(lo), this.sy(sc.height), (hi - lo) * s, sc.height * s);
-      ctx.globalAlpha = 1;
-    } else {
-      ctx.strokeRect(this.sx(0), this.sy(sc.height), sc.width * s, sc.height * s);
+      const { width, height } = w.scenario;
+      this.ctx.globalAlpha = 0.35;
+      this.ctx.fillRect(this.sx(0), this.sy(hi), width * this.scale, (hi - lo) * this.scale);
+      this.ctx.fillRect(this.sx(lo), this.sy(height), (hi - lo) * this.scale, height * this.scale);
+      this.ctx.globalAlpha = 1;
+    },
+    plaza: (w) => {
+      this.ctx.strokeRect(this.sx(0), this.sy(w.scenario.height), w.scenario.width * this.scale, w.scenario.height * this.scale);
+    },
+  };
+
+  private scrambleBackdrop(w: World): void {
+    const ctx = this.ctx;
+    const s = this.scale;
+    const C = SIGNAL.corner;
+    const S = SIGNAL.size;
+    ctx.globalAlpha = 0.5;
+    for (const [x, y] of [
+      [0, 0],
+      [S - C, 0],
+      [S - C, S - C],
+      [0, S - C],
+    ] as const) {
+      ctx.fillRect(this.sx(x), this.sy(y + C), C * s, C * s);
     }
+    ctx.globalAlpha = 1;
+    ctx.setLineDash([2, 6]);
+    ctx.beginPath();
+    ctx.moveTo(this.sx(C), this.sy(C));
+    ctx.lineTo(this.sx(S - C), this.sy(S - C));
+    ctx.moveTo(this.sx(S - C), this.sy(C));
+    ctx.lineTo(this.sx(C), this.sy(S - C));
+    ctx.rect(this.sx(C), this.sy(S - C), (S - 2 * C) * s, (S - 2 * C) * s);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (!w.params.waves) return;
+    ctx.font = '500 13px Allo, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = w.green ? this.palette.ink : this.palette.dim;
+    ctx.fillText(`${w.green ? 'walk' : 'wait'} · ${Math.ceil(w.signalClock)}s`, this.sx(S / 2), this.sy(S / 2));
   }
 
   private recordTrail(w: World): void {

@@ -24,7 +24,7 @@ function cloud(seed: number, n: number, w: number, h: number) {
 }
 
 function ids(nb: Neighbors): number[] {
-  return Array.from(nb.id.subarray(0, nb.n)).sort((a, b) => a - b);
+  return Array.from(nb.id.subarray(0, nb.n)).toSorted((a, b) => a - b);
 }
 
 describe('grid neighbour query', () => {

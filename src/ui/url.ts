@@ -14,7 +14,7 @@ function asTree(p: Params): Tree {
   return p;
 }
 
-const ENUMS: Record<string, readonly string[]> = {
+const ENUMS: Partial<Record<string, readonly string[]>> = {
   scenario: SCENARIO_IDS,
   crowdPolicy: AUTO_POLICIES,
   'you.policy': POLICIES,
@@ -29,28 +29,25 @@ function leaves(obj: Tree, prefix: string, out: Map<string, Leaf>): Map<string, 
   return out;
 }
 
+function coerce(current: Leaf | Tree, raw: string, allowed: readonly string[] | undefined): Leaf | undefined {
+  if (typeof current === 'number') return Number.isFinite(Number(raw)) ? Number(raw) : undefined;
+  if (typeof current === 'boolean') return raw === 'true' || raw === '1';
+  if (typeof current === 'string' && (allowed === undefined || allowed.includes(raw))) return raw;
+  return undefined;
+}
+
 function assign(obj: Tree, path: string, raw: string): void {
   const keys = path.split('.');
+  const last = keys.pop() ?? '';
   let node: Tree = obj;
-  for (const k of keys.slice(0, -1)) {
-    if (!Object.hasOwn(node, k)) return;
-    const next = node[k];
+  for (const k of keys) {
+    const next = Object.hasOwn(node, k) ? node[k] : undefined;
     if (typeof next !== 'object') return;
     node = next;
   }
-  const last = keys[keys.length - 1];
-  if (last === undefined || !Object.hasOwn(node, last)) return;
-  const current = node[last];
-  if (current === undefined || typeof current === 'object') return;
-  if (typeof current === 'number') {
-    const v = Number(raw);
-    if (Number.isFinite(v)) node[last] = v;
-  } else if (typeof current === 'boolean') {
-    node[last] = raw === 'true' || raw === '1';
-  } else {
-    const allowed = ENUMS[path];
-    if (!allowed || allowed.includes(raw)) node[last] = raw;
-  }
+  if (!Object.hasOwn(node, last)) return;
+  const v = coerce(node[last], raw, ENUMS[path]);
+  if (v !== undefined) node[last] = v;
 }
 
 function defaultsFor(p: Params): Params {

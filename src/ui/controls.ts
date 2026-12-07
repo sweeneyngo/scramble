@@ -1,7 +1,7 @@
 interface Common {
   label: string;
   hint?: string;
-  visible?(): boolean;
+  visible?: () => boolean;
 }
 
 export interface NumControl extends Common {
@@ -35,13 +35,13 @@ interface NumSpec {
   step: number;
   unit?: string;
   hint?: string;
-  show?(v: number): string;
-  visible?(): boolean;
-  after?(): void;
+  show?: (v: number) => string;
+  visible?: () => boolean;
+  after?: () => void;
 }
 
 export function num<K extends string>(obj: Record<K, number>, key: K, label: string, spec: NumSpec): NumControl {
-  const digits = spec.step >= 1 ? 0 : spec.step >= 0.1 ? 1 : 2;
+  const digits = [1, 0.1].filter((s) => spec.step < s).length;
   return {
     kind: 'num',
     label,
@@ -55,7 +55,7 @@ export function num<K extends string>(obj: Record<K, number>, key: K, label: str
   };
 }
 
-export function chk<K extends string>(obj: Record<K, boolean>, key: K, label: string, spec: Omit<Common, 'label'> & { after?(): void } = {}): CheckControl {
+export function chk<K extends string>(obj: Record<K, boolean>, key: K, label: string, spec: Omit<Common, 'label'> & { after?: () => void } = {}): CheckControl {
   return {
     kind: 'chk',
     label,
@@ -70,7 +70,7 @@ export function chk<K extends string>(obj: Record<K, boolean>, key: K, label: st
 
 export interface Mounted {
   readonly root: HTMLElement;
-  refresh(): void;
+  readonly refresh: () => void;
 }
 
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -80,7 +80,7 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, 
   return e;
 }
 
-function input(c: Control, onChange: () => void): { field: HTMLElement; value?: HTMLElement; refresh(): void } {
+function input(c: Control, onChange: () => void): { field: HTMLElement; value?: HTMLElement; refresh: () => void } {
   switch (c.kind) {
     case 'num': {
       const range = Object.assign(el('input'), { type: 'range', min: String(c.min), step: String(c.step) });
@@ -132,7 +132,7 @@ function input(c: Control, onChange: () => void): { field: HTMLElement; value?: 
   }
 }
 
-function row(c: Control, onChange: () => void): { c: Control; row: HTMLElement; refresh(): void } {
+function row(c: Control, onChange: () => void): { c: Control; row: HTMLElement; refresh: () => void } {
   const wrap = el('div', `row row-${c.kind}`);
   const label = el('label', 'label', c.label);
   if (c.hint !== undefined) label.title = c.hint;

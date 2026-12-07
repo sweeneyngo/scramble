@@ -2,7 +2,7 @@ import { DT, GOAL_DIR, GOAL_STOP, KIND_CROWD, MAX_DELAY, SPEED_CAP, SPEED_MEAN, 
 import { Grid } from './grid';
 import { Neighbors, gatherAll, gatherGrid, type View } from './neighbors';
 import { orca } from './orca';
-import { CROWD_WALKER, type AutoPolicyId, type Params } from './params';
+import { CROWD_WALKER, type AutoPolicyId, type Params, type PolicyId } from './params';
 import { socialForce, straight, ttcForce, vision, type Self, type Steer, type Vec } from './policies';
 import { gaussian, mulberry32, type Rng } from './rng';
 import { SCENARIOS, type Scenario } from './scenarios';
@@ -192,9 +192,14 @@ function face(vx: number, vy: number): void {
   }
 }
 
+function policyOf(w: World, i: number): PolicyId {
+  if (i === 0) return w.params.you.policy;
+  return w.kind[i] === KIND_CROWD ? w.params.crowdPolicy : 'straight';
+}
+
 function accel(w: World, i: number): void {
   const walker = i === 0 ? w.params.you : CROWD_WALKER;
-  const policy = i === 0 ? w.params.you.policy : w.kind[i] === KIND_CROWD ? w.params.crowdPolicy : 'straight';
+  const policy = policyOf(w, i);
   aimAt(w, i, policy === 'manual');
   face(w.vx[i], w.vy[i]);
   self.i = i;

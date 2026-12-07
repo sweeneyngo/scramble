@@ -37,7 +37,9 @@ const legend = must('#legend', HTMLElement);
 const legendStanding = must('#legend .standing', HTMLElement);
 const dialog = must('#results', HTMLDialogElement);
 const dialogBody = must('#results .body', HTMLElement);
-must('#results button', HTMLButtonElement).addEventListener('click', () => dialog.close());
+must('#results button', HTMLButtonElement).addEventListener('click', () => {
+  dialog.close();
+});
 
 const params: Params = decodeParams(location.search.slice(1));
 let world = new World(params);
@@ -214,7 +216,9 @@ function startBench(): void {
     runBtn.textContent = `cancel · ${done}/${total}`;
   });
   bench.done
-    .then((results) => showResults(snapshot, seeds, trips, results))
+    .then((results) => {
+      showResults(snapshot, seeds, trips, results);
+    })
     .catch(() => undefined)
     .finally(() => {
       bench = null;
@@ -228,7 +232,7 @@ const BUMPS = METRICS.findIndex((m) => m.key === 'bumps');
 function verdict(contenders: readonly Row[], baseline: Row | undefined): HTMLElement {
   const p = el('p', 'verdict');
   const top = contenders[0];
-  if (!top || !Number.isFinite(top.est[BUMPS].mean)) return p;
+  if (!Number.isFinite(top.est[BUMPS].mean)) return p;
   const e = top.est[BUMPS];
   const f = (r: Row): string => r.est[BUMPS].mean.toFixed(2);
   if (baseline && baseline.est[BUMPS].hi < e.lo) {
@@ -252,7 +256,7 @@ function cell(e: Estimate, digits: number, best: boolean): HTMLElement {
 function showResults(p: Params, seeds: number, trips: number, results: readonly JobResult[]): void {
   const rows: Row[] = AUTO_POLICIES.map((policy) => ({ policy, est: METRICS.map((m) => bootstrap(perSeed(results.filter((r) => r.policy === policy).map((r) => r.trips), m))) }));
   const baseline = rows.find((r) => r.policy === 'straight');
-  const contenders = rows.filter((r) => r.policy !== 'straight').sort((a, b) => a.est[BUMPS].mean - b.est[BUMPS].mean);
+  const contenders = rows.filter((r) => r.policy !== 'straight').toSorted((a, b) => a.est[BUMPS].mean - b.est[BUMPS].mean);
   const best = METRICS.map((m, k) => {
     const means = contenders.map((r) => r.est[k].mean);
     const top = m.better === 'low' ? Math.min(...means) : Math.max(...means);
@@ -279,8 +283,9 @@ function showResults(p: Params, seeds: number, trips: number, results: readonly 
 }
 
 const keys = new Set<string>();
+const held = (...codes: string[]): number => (codes.some((c) => keys.has(c)) ? 1 : 0);
+
 function updateManual(): void {
-  const held = (...codes: string[]): number => (codes.some((c) => keys.has(c)) ? 1 : 0);
   world.manualX = held('ArrowRight', 'KeyD') - held('ArrowLeft', 'KeyA');
   world.manualY = held('ArrowUp', 'KeyW') - held('ArrowDown', 'KeyS');
   world.manualSlow = held('ShiftLeft', 'ShiftRight') === 1;
@@ -295,9 +300,10 @@ const SHORTCUT: Partial<Record<string, () => void>> = {
     rebuild();
   },
 };
+const typing = (e: KeyboardEvent): boolean => (e.target instanceof HTMLInputElement && e.target.type !== 'checkbox') || e.target instanceof HTMLSelectElement;
+
 window.addEventListener('keydown', (e) => {
-  const t = e.target;
-  if ((t instanceof HTMLInputElement && t.type !== 'checkbox') || t instanceof HTMLSelectElement || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (typing(e) || e.metaKey || e.ctrlKey || e.altKey) return;
   const shortcut = SHORTCUT[e.code];
   if (STEER.has(e.code) && you.policy === 'manual') {
     keys.add(e.code);

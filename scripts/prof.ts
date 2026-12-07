@@ -4,7 +4,7 @@ import { World, stepWorld } from '../src/sim/world';
 
 const args = process.argv.slice(2);
 const only = args.find((a) => a.startsWith('--crowd='))?.slice(8);
-const crowds: readonly AutoPolicyId[] = only && isAutoPolicyId(only) ? [only] : AUTO_POLICIES.filter((p) => p !== 'straight');
+const crowds: readonly AutoPolicyId[] = only !== undefined && isAutoPolicyId(only) ? [only] : AUTO_POLICIES.filter((p) => p !== 'straight');
 const scale = Number(args.find((a) => a.startsWith('--scale='))?.slice(8) ?? '1');
 
 function time(scenario: ScenarioId, crowd: AutoPolicyId, people: number): number {

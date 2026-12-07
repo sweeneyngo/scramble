@@ -41,19 +41,19 @@ export class Grid {
   cellX(x: number): number {
     const c = Math.floor((x - this.ox) / this.cw);
     if (this.periodic > 0) return ((c % this.ncx) + this.ncx) % this.ncx;
-    return c < 0 ? 0 : c >= this.ncx ? this.ncx - 1 : c;
+    return Math.min(this.ncx - 1, Math.max(0, c));
   }
 
   cellY(y: number): number {
     const c = Math.floor((y - this.oy) / this.ch);
-    return c < 0 ? 0 : c >= this.ncy ? this.ncy - 1 : c;
+    return Math.min(this.ncy - 1, Math.max(0, c));
   }
 
   rowBand(row: number, y: number): number {
     if (row === 0 || row === this.ncy - 1) return 0;
     const lo = this.oy + row * this.ch;
     const hi = lo + this.ch;
-    return y < lo ? lo - y : y > hi ? y - hi : 0;
+    return Math.max(0, lo - y, y - hi);
   }
 
   spans(row: number, xlo: number, xhi: number, out: Int32Array): number {
