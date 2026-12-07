@@ -1,0 +1,24 @@
+{
+  "name": "scramble",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "bench": "esbuild scripts/bench.ts --bundle --platform=node --format=esm --outfile=.bench/bench.mjs --log-level=warning && node .bench/bench.mjs",
+    "prof": "esbuild scripts/prof.ts --bundle --platform=node --format=esm --outfile=.bench/prof.mjs --log-level=warning && node .bench/prof.mjs"
+  },
+  "packageManager": "pnpm@9.15.9",
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "esbuild": "0.28.2",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}
