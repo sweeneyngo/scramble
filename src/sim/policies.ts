@@ -146,3 +146,61 @@ export function vision(s: Self, nb: Neighbors, t: Tuning, out: Vec): void {
   out.x = (v * Math.cos(bestA) - s.vx) / tau;
   out.y = (v * Math.sin(bestA) - s.vy) / tau;
 }
+
+const PLAN_TURNS = [0, 10, -10, 20, -20, 35, -35, 50, -50, 70, -70, 90, -90, 120, -120, 150, -150, 180].map((d) => (d * Math.PI) / 180);
+const PLAN_SPEEDS = [1, 0.7, 0.4];
+
+function soonestContact(s: Self, nb: Neighbors, vx: number, vy: number, horizon: number): number {
+  let tmin = horizon;
+  for (let q = 0; q < nb.n; q++) {
+    const px = nb.px[q];
+    const py = nb.py[q];
+    const wx = vx - nb.vx[q];
+    const wy = vy - nb.vy[q];
+    const base = s.r + nb.r[q];
+    let rr = base + s.margin;
+    const c0 = px * px + py * py;
+    if (c0 < rr * rr) rr = base;
+    const c = c0 - rr * rr;
+    const b = px * wx + py * wy;
+    if (c <= 0) {
+      if (b > 0) return 0;
+      continue;
+    }
+    if (b <= 0) continue;
+    const a = wx * wx + wy * wy;
+    const disc = b * b - a * c;
+    if (disc <= 0) continue;
+    const tc = (b - Math.sqrt(disc)) / a;
+    if (tc < tmin) tmin = tc;
+  }
+  return tmin;
+}
+
+export function plan(s: Self, nb: Neighbors, t: Tuning, out: Vec): void {
+  const horizon = t.planHorizon;
+  const pvx = s.vdes * s.ex;
+  const pvy = s.vdes * s.ey;
+  const base = s.vdes > 1e-3 ? Math.atan2(s.ey, s.ex) : Math.atan2(s.hy, s.hx);
+  const speed = Math.max(s.vdes, 0.5);
+  let bestX = 0;
+  let bestY = 0;
+  let best = t.planCaution * (1 / soonestContact(s, nb, 0, 0, horizon) - 1 / horizon) + Math.hypot(pvx, pvy);
+  for (const turn of PLAN_TURNS) {
+    const ux = Math.cos(base + turn);
+    const uy = Math.sin(base + turn);
+    for (const f of PLAN_SPEEDS) {
+      const vx = speed * f * ux;
+      const vy = speed * f * uy;
+      const tc = soonestContact(s, nb, vx, vy, horizon);
+      const cost = t.planCaution * (1 / Math.max(tc, 1e-3) - 1 / horizon) + Math.hypot(vx - pvx, vy - pvy);
+      if (cost < best) {
+        best = cost;
+        bestX = vx;
+        bestY = vy;
+      }
+    }
+  }
+  out.x = (bestX - s.vx) / RELAX;
+  out.y = (bestY - s.vy) / RELAX;
+}

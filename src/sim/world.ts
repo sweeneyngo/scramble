@@ -3,7 +3,7 @@ import { Grid } from './grid';
 import { Neighbors, gatherAll, gatherGrid, type View } from './neighbors';
 import { orca } from './orca';
 import { CROWD_WALKER, type AutoPolicyId, type Params, type PolicyId } from './params';
-import { socialForce, straight, ttcForce, vision, type Self, type Steer, type Vec } from './policies';
+import { plan, socialForce, straight, ttcForce, vision, type Self, type Steer, type Vec } from './policies';
 import { gaussian, mulberry32, type Rng } from './rng';
 import { SCENARIOS, type Scenario } from './scenarios';
 import { Trip, updateTrip } from './trip';
@@ -153,7 +153,7 @@ export class World {
 
 const self: Self = { i: 0, x: 0, y: 0, vx: 0, vy: 0, ex: 0, ey: 0, vdes: 0, r: 0, margin: 0, maxSpeed: 0, hx: 1, hy: 0, fovHalf: Math.PI, sense: 0, cosHalf: -2 };
 const acc: Vec = { x: 0, y: 0 };
-const STEER: Record<Exclude<AutoPolicyId, 'straight'>, Steer> = { social: socialForce, ttc: ttcForce, orca, vision };
+const STEER: Record<Exclude<AutoPolicyId, 'straight'>, Steer> = { social: socialForce, ttc: ttcForce, orca, vision, plan };
 
 function aim(ex: number, ey: number, vdes: number): void {
   self.ex = ex;

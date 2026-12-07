@@ -1,7 +1,7 @@
-export const POLICIES = ['straight', 'social', 'ttc', 'orca', 'vision', 'manual'] as const;
+export const POLICIES = ['straight', 'social', 'ttc', 'orca', 'vision', 'plan', 'manual'] as const;
 export type PolicyId = (typeof POLICIES)[number];
 export type AutoPolicyId = Exclude<PolicyId, 'manual'>;
-export const AUTO_POLICIES: readonly AutoPolicyId[] = ['straight', 'social', 'ttc', 'orca', 'vision'];
+export const AUTO_POLICIES: readonly AutoPolicyId[] = ['straight', 'social', 'ttc', 'orca', 'vision', 'plan'];
 
 export const POLICY_LABEL: Record<PolicyId, string> = {
   straight: 'Straight line',
@@ -9,6 +9,7 @@ export const POLICY_LABEL: Record<PolicyId, string> = {
   ttc: 'Time-to-collision',
   orca: 'ORCA',
   vision: 'Vision heuristic',
+  plan: 'Look-ahead',
   manual: 'You steer',
 };
 
@@ -18,6 +19,7 @@ export const POLICY_NOTE: Record<PolicyId, string> = {
   ttc: 'Reacts to how soon you would collide: the sooner a predicted crash, the harder you turn or slow. Fit to real crowds. Karamouzas, Skinner & Guy 2014.',
   orca: 'Picks the velocity nearest your goal that stays collision-free for the next couple of seconds, trusting others to dodge half. van den Berg et al. 2011.',
   vision: 'Looks for the heading that gets you closest to the goal before you would touch anyone, and slows only when the gap ahead is short. Moussaïd et al. 2011.',
+  plan: 'Tries dozens of headings and speeds, including standing still, and plays each a few seconds forward assuming everyone keeps walking as they are. Takes the one that best trades progress against the soonest predicted contact. RVO sampling cost, van den Berg et al. 2008.',
   manual: 'You steer with the arrow keys or WASD. Hold Shift to slow down.',
 };
 
@@ -43,6 +45,8 @@ export interface Tuning {
   orcaNeighbors: number;
   visionDmax: number;
   visionTau: number;
+  planHorizon: number;
+  planCaution: number;
 }
 
 export const DEFAULT_TUNING: Readonly<Tuning> = {
@@ -55,6 +59,8 @@ export const DEFAULT_TUNING: Readonly<Tuning> = {
   orcaNeighbors: 10,
   visionDmax: 8,
   visionTau: 0.5,
+  planHorizon: 3,
+  planCaution: 2,
 };
 
 export interface Walker {

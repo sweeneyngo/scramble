@@ -3,7 +3,7 @@ import { DT } from '../src/sim/constants';
 import { Neighbors } from '../src/sim/neighbors';
 import { Lines, buildLines, solve } from '../src/sim/orca';
 import { DEFAULT_TUNING } from '../src/sim/params';
-import { socialForce, timeToCollision, ttcForce, vision, type Self, type Steer } from '../src/sim/policies';
+import { plan, socialForce, straight, timeToCollision, ttcForce, vision, type Self, type Steer } from '../src/sim/policies';
 import { mulberry32 } from '../src/sim/rng';
 
 function walker(over: Partial<Self> = {}): Self {
@@ -43,6 +43,7 @@ describe('steering pushes away from a near miss', () => {
     ['social force', socialForce],
     ['ttc', ttcForce],
     ['vision', vision],
+    ['look-ahead', plan],
   ];
   for (const [name, f] of cases) {
     it(`${name} steers to the free side and does not speed up`, () => {
@@ -52,6 +53,24 @@ describe('steering pushes away from a near miss', () => {
       expect(out.x).toBeLessThanOrEqual(1e-9);
     });
   }
+  it('look-ahead walks straight at the goal when nobody is near', () => {
+    const out = { x: 0, y: 0 };
+    const s = walker();
+    plan(s, new Neighbors(), DEFAULT_TUNING, out);
+    const free = { x: 0, y: 0 };
+    straight(s, free);
+    expect(out.x).toBeCloseTo(free.x, 12);
+    expect(out.y).toBeCloseTo(free.y, 12);
+  });
+  it('look-ahead stops rather than walk into someone it cannot pass', () => {
+    const out = { x: 0, y: 0 };
+    const s = walker();
+    const wall = new Neighbors();
+    for (let k = -8; k <= 8; k++) wall.push(k + 8, 0.9, 0.3 * k, 0, 0, 0.23, 0.81 + 0.09 * k * k);
+    for (let k = -8; k <= 8; k++) for (const side of [-1, 1]) wall.push(100 + k, 0.3 * k, side * 0.9, 0, 0, 0.23, 0.81 + 0.09 * k * k);
+    plan(s, wall, DEFAULT_TUNING, out);
+    expect(out.x).toBeLessThan(0);
+  });
   it('ttc ignores someone walking away', () => {
     const out = { x: 0, y: 0 };
     ttcForce(walker(), one(3, 0, 2, 0), DEFAULT_TUNING, out);

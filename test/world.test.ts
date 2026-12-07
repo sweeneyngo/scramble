@@ -101,6 +101,7 @@ describe('trips', () => {
       ['ttc', false],
       ['orca', false],
       ['vision', false],
+      ['plan', false],
     ] as const) {
       p.you.policy = policy;
       const w = new World(p);

@@ -132,6 +132,8 @@ const youMore: Control[] = [
   num(tune, 'orcaNeighbors', 'neighbours considered', { min: 1, max: 30, step: 1, visible: using('orca') }),
   num(tune, 'visionDmax', 'horizon distance', { min: 1, max: 15, step: 0.5, unit: ' m', visible: using('vision') }),
   num(tune, 'visionTau', 'safety time τ', { min: 0.1, max: 2, step: 0.05, unit: ' s', visible: using('vision') }),
+  num(tune, 'planHorizon', 'look ahead', { min: 0.5, max: 8, step: 0.1, unit: ' s', visible: using('plan') }),
+  num(tune, 'planCaution', 'caution', { min: 0, max: 8, step: 0.1, visible: using('plan') }),
 ];
 
 const view: Control[] = [
