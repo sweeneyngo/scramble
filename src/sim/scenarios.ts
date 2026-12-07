@@ -1,4 +1,4 @@
-import { ARRIVE_PASS, ARRIVE_STOP, DT, GOAL_DIR, GOAL_POINT, KIND_CROWD, KIND_DISTRACTED, KIND_STANDING, KIND_YOU, type Kind } from './constants';
+import { DT, GOAL_DIR, GOAL_PASS, GOAL_STOP, KIND_CROWD, KIND_DISTRACTED, KIND_STANDING, KIND_YOU, type Kind } from './constants';
 import type { ScenarioId } from './params';
 import { uniform } from './rng';
 import type { World } from './world';
@@ -121,16 +121,16 @@ const scramble: Scenario = {
           let dest = w.tag[i];
           if (dest === here) dest = (here + 2) % 4;
           const [gx, gy] = cornerSpot(w, dest);
-          w.goal(i, gx, gy, GOAL_POINT, ARRIVE_PASS);
+          w.goal(i, gx, gy, GOAL_PASS);
           w.phase[i] = PHASE_CROSS;
           w.tag[i] = dest;
-        } else if (w.slow[i] && Math.hypot(w.gx[i] - x, w.gy[i] - y) < 1.2) {
-          w.goal(i, x, y, GOAL_POINT, ARRIVE_STOP);
+        } else if (w.goalMode[i] === GOAL_STOP && Math.hypot(w.gx[i] - x, w.gy[i] - y) < 1.2) {
+          w.goal(i, x, y, GOAL_STOP);
         }
       } else if (phase === PHASE_CROSS) {
         if (cornerAt(x, y) === w.tag[i]) {
           const [ex, ey] = cornerEdge(w, w.tag[i], 2);
-          w.goal(i, ex, ey, GOAL_POINT, ARRIVE_PASS);
+          w.goal(i, ex, ey, GOAL_PASS);
           w.phase[i] = PHASE_EXIT;
         }
       } else if (x < -1 || x > SQ + 1 || y < -1 || y > SQ + 1) {
@@ -138,7 +138,7 @@ const scramble: Scenario = {
         const [sx, sy] = cornerEdge(w, c, 0.8);
         w.teleport(i, sx, sy, 0, 0);
         const [gx, gy] = cornerSpot(w, c);
-        w.goal(i, gx, gy, GOAL_POINT, ARRIVE_STOP);
+        w.goal(i, gx, gy, GOAL_STOP);
         w.phase[i] = PHASE_WAIT;
         w.tag[i] = pickDestination(w, c);
       }
@@ -171,7 +171,7 @@ const sidewalk: Scenario = {
     for (let k = 0; k < total; k++) {
       const i = w.add(crowdKind(w), uniform(w.rng, 0, SW_L), uniform(w.rng, 0.3, SW_W - 0.3));
       const dir = w.rng() < 0.5 ? 1 : -1;
-      w.goal(i, dir, 0, GOAL_DIR, ARRIVE_PASS);
+      w.goal(i, dir, 0, GOAL_DIR);
       w.vx[i] = dir * w.v0[i];
     }
   },
@@ -209,7 +209,7 @@ function edgePoint(w: World, side: number, outside: number): Target {
 function plazaGoal(w: World, i: number, from: number): void {
   const side = (from + 1 + Math.floor(w.rng() * 3)) % 4;
   const [gx, gy] = edgePoint(w, side, 0.8);
-  w.goal(i, gx, gy, GOAL_POINT, ARRIVE_PASS);
+  w.goal(i, gx, gy, GOAL_PASS);
 }
 
 const plaza: Scenario = {
@@ -282,7 +282,7 @@ const cross: Scenario = {
       const along = uniform(w.rng, 0, CX);
       const across = uniform(w.rng, BAND_LO, BAND_HI);
       const i = w.add(crowdKind(w), east ? along : across, east ? across : along);
-      w.goal(i, east ? 1 : 0, east ? 0 : 1, GOAL_DIR, ARRIVE_PASS);
+      w.goal(i, east ? 1 : 0, east ? 0 : 1, GOAL_DIR);
       w.tag[i] = east ? 0 : 1;
     }
   },

@@ -1,13 +1,23 @@
+import { CELL } from './constants';
+
+const PAD = 3;
+
+export interface Area {
+  readonly width: number;
+  readonly height: number;
+  readonly periodic: number;
+}
+
 export class Grid {
-  ncx = 1;
-  ncy = 1;
-  cw = 1;
-  ch = 1;
-  ox = 0;
-  oy = 0;
-  periodic = 0;
-  start = new Int32Array(2);
-  private fill = new Int32Array(1);
+  readonly ncx: number;
+  readonly ncy: number;
+  readonly cw: number;
+  readonly ox: number;
+  readonly oy = -PAD;
+  readonly ch = CELL;
+  readonly periodic: number;
+  readonly start: Int32Array;
+  private readonly fill: Int32Array;
   readonly items: Int32Array;
   readonly sx: Float64Array;
   readonly sy: Float64Array;
@@ -16,33 +26,16 @@ export class Grid {
   readonly sr: Float64Array;
   private readonly cellOf: Int32Array;
 
-  constructor(cap: number) {
-    this.items = new Int32Array(cap);
-    this.cellOf = new Int32Array(cap);
-    this.sx = new Float64Array(cap);
-    this.sy = new Float64Array(cap);
-    this.svx = new Float64Array(cap);
-    this.svy = new Float64Array(cap);
-    this.sr = new Float64Array(cap);
-  }
-
-  configure(width: number, height: number, periodic: number, size: number, pad: number): void {
+  constructor(cap: number, { width, height, periodic }: Area) {
+    [this.items, this.cellOf] = [new Int32Array(cap), new Int32Array(cap)];
+    [this.sx, this.sy, this.svx, this.svy, this.sr] = Array.from({ length: 5 }, () => new Float64Array(cap));
     this.periodic = periodic;
-    if (periodic > 0) {
-      this.ox = 0;
-      this.ncx = Math.max(3, Math.floor(periodic / size));
-      this.cw = periodic / this.ncx;
-    } else {
-      this.ox = -pad;
-      this.ncx = Math.ceil((width + 2 * pad) / size);
-      this.cw = size;
-    }
-    this.oy = -pad;
-    this.ncy = Math.ceil((height + 2 * pad) / size);
-    this.ch = size;
-    const cells = this.ncx * this.ncy;
-    this.start = new Int32Array(cells + 1);
-    this.fill = new Int32Array(cells);
+    this.ncx = periodic > 0 ? Math.max(3, Math.floor(periodic / CELL)) : Math.ceil((width + 2 * PAD) / CELL);
+    this.cw = periodic > 0 ? periodic / this.ncx : CELL;
+    this.ox = periodic > 0 ? 0 : -PAD;
+    this.ncy = Math.ceil((height + 2 * PAD) / CELL);
+    this.start = new Int32Array(this.ncx * this.ncy + 1);
+    this.fill = new Int32Array(this.ncx * this.ncy);
   }
 
   cellX(x: number): number {
@@ -93,7 +86,7 @@ export class Grid {
     return 1;
   }
 
-  build(x: Float64Array, y: Float64Array, n: number, vx?: Float64Array, vy?: Float64Array, r?: Float64Array): void {
+  build(x: Float64Array, y: Float64Array, n: number, vx: Float64Array, vy: Float64Array, r: Float64Array): void {
     const start = this.start;
     const cellOf = this.cellOf;
     const cells = this.ncx * this.ncy;
@@ -108,7 +101,6 @@ export class Grid {
     const fill = this.fill;
     const items = this.items;
     for (let i = 0; i < n; i++) items[fill[cellOf[i]]++] = i;
-    if (!vx || !vy || !r) return;
     const { sx, sy, svx, svy, sr } = this;
     for (let q = 0; q < n; q++) {
       const i = items[q];

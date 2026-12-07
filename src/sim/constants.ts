@@ -17,13 +17,10 @@ export const KIND_YOU = 3;
 export type Kind = typeof KIND_CROWD | typeof KIND_DISTRACTED | typeof KIND_STANDING | typeof KIND_YOU;
 
 export function isKind(v: number): v is Kind {
-  return v === KIND_CROWD || v === KIND_DISTRACTED || v === KIND_STANDING || v === KIND_YOU;
+  return v >= KIND_CROWD && v <= KIND_YOU;
 }
 
-export const GOAL_POINT = 0;
-export const GOAL_DIR = 1;
-export type GoalMode = typeof GOAL_POINT | typeof GOAL_DIR;
-
-export const ARRIVE_PASS = 0;
-export const ARRIVE_STOP = 1;
-export type Arrival = typeof ARRIVE_PASS | typeof ARRIVE_STOP;
+export const GOAL_DIR = 0;
+export const GOAL_PASS = 1;
+export const GOAL_STOP = 2;
+export type Goal = typeof GOAL_DIR | typeof GOAL_PASS | typeof GOAL_STOP;

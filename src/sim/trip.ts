@@ -1,4 +1,4 @@
-import { ARRIVE_PASS, ARRIVE_STOP, DT, GOAL_POINT, KIND_CROWD, isKind, type Kind } from './constants';
+import { DT, GOAL_PASS, GOAL_STOP, KIND_CROWD, isKind, type Kind } from './constants';
 import type { World } from './world';
 
 export interface BumpEvent {
@@ -36,13 +36,10 @@ export interface TripResult {
   timeout: boolean;
 }
 
-const TOUCH_CAP = 32;
 const CLEAR_REACH = 1.5;
 
 export class Trip {
   active = false;
-  sx = 0;
-  sy = 0;
   tx = 0;
   ty = 0;
   dist = 0;
@@ -57,80 +54,31 @@ export class Trip {
   bumps = 0;
   lastBump = -Infinity;
   clearance = CLEAR_REACH;
-  private lastSpeed = 0;
-  private lastHeading = 0;
-  private prev = new Int32Array(TOUCH_CAP);
-  private now = new Int32Array(TOUCH_CAP);
-  private nPrev = 0;
-  private nNow = 0;
-  private readonly snap = new Float64Array(TOUCH_CAP * 6);
-  readonly results: TripResult[] = [];
+  lastSpeed = 0;
+  lastHeading = 0;
+  private prev: number[] = [];
+  private now: Contact[] = [];
+  fresh: Contact[] = [];
   log: BumpEvent[] | null = null;
-  readonly fresh: Contact[] = [];
+  readonly results: TripResult[] = [];
 
-  touch(j: number, yvx = 0, yvy = 0, ovx = 0, ovy = 0, nx = 0, ny = 0): void {
-    if (this.nNow >= TOUCH_CAP) return;
-    const k = this.nNow++;
-    this.now[k] = j;
-    const o = k * 6;
-    this.snap[o] = yvx;
-    this.snap[o + 1] = yvy;
-    this.snap[o + 2] = ovx;
-    this.snap[o + 3] = ovy;
-    this.snap[o + 4] = nx;
-    this.snap[o + 5] = ny;
+  touch(c: Contact): void {
+    this.now.push(c);
   }
 
   consumeTouches(): { onsets: number; touching: boolean } {
-    let onsets = 0;
-    this.fresh.length = 0;
-    for (let k = 0; k < this.nNow; k++) {
-      const j = this.now[k];
-      let seen = false;
-      for (let q = 0; q < this.nPrev; q++) {
-        if (this.prev[q] === j) {
-          seen = true;
-          break;
-        }
-      }
-      if (seen) continue;
-      onsets++;
-      if (this.log) {
-        const o = k * 6;
-        const sn = this.snap;
-        this.fresh.push({ j, yvx: sn[o], yvy: sn[o + 1], ovx: sn[o + 2], ovy: sn[o + 3], nx: sn[o + 4], ny: sn[o + 5] });
-      }
-    }
-    const touching = this.nNow > 0;
-    const swap = this.prev;
-    this.prev = this.now;
-    this.now = swap;
-    this.nPrev = this.nNow;
-    this.nNow = 0;
-    return { onsets, touching };
+    const prev = this.prev;
+    const touching = this.now.length > 0;
+    this.fresh = this.now.filter((c) => !prev.includes(c.j));
+    this.prev = this.now.map((c) => c.j);
+    this.now = [];
+    return { onsets: this.fresh.length, touching };
   }
 
-  begin({ sx, sy, tx, ty, speed, arrive }: { sx: number; sy: number; tx: number; ty: number; speed: number; arrive: number }): void {
-    this.active = true;
-    this.sx = sx;
-    this.sy = sy;
-    this.tx = tx;
-    this.ty = ty;
-    this.dist = Math.max(0.1, Math.hypot(tx - sx, ty - sy) - arrive);
-    this.ideal = this.dist / speed;
-    this.time = 0;
-    this.path = 0;
-    this.collisions = 0;
-    this.contact = 0;
-    this.minClear = CLEAR_REACH;
-    this.dSpeed = 0;
-    this.dHeading = 0;
-  }
-
-  finish(timeout: boolean): TripResult {
+  finish(timeout: boolean): void {
     this.active = false;
     const t = Math.max(this.time, DT);
-    const result: TripResult = {
+    this.results.push({
       time: this.time,
       ideal: this.ideal,
       dist: this.dist,
@@ -141,22 +89,8 @@ export class Trip {
       speedEffort: this.dSpeed / t,
       turnRate: ((this.dHeading / t) * 180) / Math.PI,
       timeout,
-    };
-    this.results.push(result);
+    });
     if (this.results.length > 1000) this.results.shift();
-    return result;
-  }
-
-  observeKinematics(speed: number, heading: number): { dSpeed: number; dHeading: number } {
-    const dSpeed = Math.abs(speed - this.lastSpeed);
-    let dHeading = 0;
-    if (speed > 0.3 && this.lastSpeed > 0.3) {
-      dHeading = heading - this.lastHeading;
-      dHeading = Math.abs(dHeading - 2 * Math.PI * Math.round(dHeading / (2 * Math.PI)));
-    }
-    this.lastSpeed = speed;
-    this.lastHeading = heading;
-    return { dSpeed, dHeading };
   }
 }
 
@@ -211,6 +145,18 @@ function describeBump(w: World, c: Contact): BumpEvent {
   };
 }
 
+function begin(w: World, tx: number, ty: number): void {
+  const tr = w.trip;
+  tr.active = true;
+  tr.tx = tx;
+  tr.ty = ty;
+  tr.dist = Math.max(0.1, Math.hypot(tx - w.x[0], ty - w.y[0]) - w.scenario.arrive);
+  tr.ideal = tr.dist / w.params.you.speed;
+  tr.time = tr.path = tr.collisions = tr.contact = tr.dSpeed = tr.dHeading = 0;
+  tr.minClear = CLEAR_REACH;
+  w.goal(0, tx, ty, GOAL_PASS);
+}
+
 export function updateTrip(w: World): void {
   const tr = w.trip;
   const { onsets, touching } = tr.consumeTouches();
@@ -218,31 +164,27 @@ export function updateTrip(w: World): void {
   if (onsets > 0) tr.lastBump = w.t;
   tr.clearance = clearanceOf(w, 0);
   const speed = Math.hypot(w.vx[0], w.vy[0]);
-  const kin = tr.observeKinematics(speed, Math.atan2(w.vy[0], w.vx[0]));
-
-  if (tr.active) {
-    if (tr.log) for (const c of tr.fresh) tr.log.push(describeBump(w, c));
-    tr.time += DT;
-    tr.path += Math.hypot(w.x[0] - w.prevX[0], w.y[0] - w.prevY[0]);
-    tr.collisions += onsets;
-    if (touching) tr.contact += DT;
-    if (tr.clearance < tr.minClear) tr.minClear = tr.clearance;
-    tr.dSpeed += kin.dSpeed;
-    tr.dHeading += kin.dHeading;
-    const left = Math.hypot(tr.tx - w.x[0], tr.ty - w.y[0]);
-    if (left < w.scenario.arrive) {
-      tr.finish(false);
-      w.goal(0, w.x[0], w.y[0], GOAL_POINT, ARRIVE_STOP);
-    } else if (tr.time > Math.max(60, 4 * tr.ideal)) {
-      tr.finish(true);
-      w.goal(0, w.x[0], w.y[0], GOAL_POINT, ARRIVE_STOP);
-    }
+  const heading = Math.atan2(w.vy[0], w.vx[0]);
+  const turn = heading - tr.lastHeading;
+  const dSpeed = Math.abs(speed - tr.lastSpeed);
+  const dHeading = speed > 0.3 && tr.lastSpeed > 0.3 ? Math.abs(turn - 2 * Math.PI * Math.round(turn / (2 * Math.PI))) : 0;
+  tr.lastSpeed = speed;
+  tr.lastHeading = heading;
+  if (!tr.active) {
+    const target = w.scenario.youTarget(w);
+    if (target) begin(w, target[0], target[1]);
     return;
   }
-
-  const target = w.scenario.youTarget(w);
-  if (target) {
-    tr.begin({ sx: w.x[0], sy: w.y[0], tx: target[0], ty: target[1], speed: w.params.you.speed, arrive: w.scenario.arrive });
-    w.goal(0, target[0], target[1], GOAL_POINT, ARRIVE_PASS);
-  }
+  if (tr.log) for (const c of tr.fresh) tr.log.push(describeBump(w, c));
+  tr.time += DT;
+  tr.path += Math.hypot(w.x[0] - w.prevX[0], w.y[0] - w.prevY[0]);
+  tr.collisions += onsets;
+  if (touching) tr.contact += DT;
+  tr.minClear = Math.min(tr.minClear, tr.clearance);
+  tr.dSpeed += dSpeed;
+  tr.dHeading += dHeading;
+  const arrived = Math.hypot(tr.tx - w.x[0], tr.ty - w.y[0]) < w.scenario.arrive;
+  if (!arrived && tr.time <= Math.max(60, 4 * tr.ideal)) return;
+  tr.finish(!arrived);
+  w.goal(0, w.x[0], w.y[0], GOAL_STOP);
 }

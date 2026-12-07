@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { runJob } from '../src/bench/run';
-import { ARRIVE_STOP, GOAL_POINT, KIND_STANDING, SPEED_CAP } from '../src/sim/constants';
+import { GOAL_STOP, KIND_STANDING, SPEED_CAP } from '../src/sim/constants';
 import { AUTO_POLICIES, SCENARIO_IDS, defaultParams, type AutoPolicyId, type ScenarioId } from '../src/sim/params';
 import { mulberry32 } from '../src/sim/rng';
 import { SCENARIOS } from '../src/sim/scenarios';
@@ -110,7 +110,7 @@ describe('trips', () => {
       w.x[0] = 5;
       w.y[0] = 20;
       w.trip.active = false;
-      w.goal(0, 5, 20, GOAL_POINT, ARRIVE_STOP);
+      w.goal(0, 5, 20, GOAL_STOP);
       let bumps = 0;
       for (let k = 0; k < 1600; k++) {
         stepWorld(w);
@@ -166,7 +166,7 @@ describe('bump counting', () => {
     const tr = new Trip();
     const frames: number[][] = [[5], [5], [5], [], [5], [5, 7], [7], []];
     const onsets = frames.map((touching) => {
-      for (const j of touching) tr.touch(j);
+      for (const j of touching) tr.touch({ j, yvx: 0, yvy: 0, ovx: 0, ovy: 0, nx: 1, ny: 0 });
       return tr.consumeTouches().onsets;
     });
     expect(onsets).toEqual([1, 0, 0, 0, 1, 1, 0, 0]);

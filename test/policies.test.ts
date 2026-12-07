@@ -7,7 +7,7 @@ import { socialForce, timeToCollision, ttcForce, vision, type Self, type Vec } f
 import { mulberry32 } from '../src/sim/rng';
 
 function walker(over: Partial<Self> = {}): Self {
-  return { vx: 1.3, vy: 0, ex: 1, ey: 0, vdes: 1.3, r: 0.25, margin: 0, maxSpeed: 1.7, hx: 1, hy: 0, fovHalf: Math.PI, dt: DT, ...over };
+  return { i: 0, x: 0, y: 0, vx: 1.3, vy: 0, ex: 1, ey: 0, vdes: 1.3, r: 0.25, margin: 0, maxSpeed: 1.7, hx: 1, hy: 0, fovHalf: Math.PI, sense: 6, cosHalf: -2, ...over };
 }
 
 function one(px: number, py: number, vx: number, vy: number, r = 0.25): Neighbors {

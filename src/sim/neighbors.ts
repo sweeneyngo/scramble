@@ -1,5 +1,6 @@
 import { NEIGHBOR_CAP, TOUCH_SENSE } from './constants';
 import type { Grid } from './grid';
+import type { Self } from './policies';
 
 export interface View {
   readonly x: Float64Array;
@@ -17,44 +18,24 @@ export class Neighbors {
   readonly vy = new Float64Array(NEIGHBOR_CAP);
   readonly r = new Float64Array(NEIGHBOR_CAP);
   readonly d2 = new Float64Array(NEIGHBOR_CAP);
-}
 
-export interface Sensing {
-  i: number;
-  x: number;
-  y: number;
-  r: number;
-  sense: number;
-  cosHalf: number;
-  hx: number;
-  hy: number;
-}
-
-function consider(s: Sensing, j: number, view: View, lead: number, radii: Float64Array, periodic: number, out: Neighbors): void {
-  let dx = view.x[j] + view.vx[j] * lead - s.x;
-  if (periodic > 0) dx -= periodic * Math.round(dx / periodic);
-  const dy = view.y[j] + view.vy[j] * lead - s.y;
-  const d2 = dx * dx + dy * dy;
-  if (d2 > s.sense * s.sense) return;
-  if (s.cosHalf > -1) {
-    const d = Math.sqrt(d2);
-    if (d > s.r + radii[j] + TOUCH_SENSE && dx * s.hx + dy * s.hy < s.cosHalf * d) return;
+  push(j: number, dx: number, dy: number, vx: number, vy: number, r: number, d2: number): void {
+    const k = this.n;
+    if (k >= NEIGHBOR_CAP) return;
+    this.id[k] = j;
+    this.px[k] = dx;
+    this.py[k] = dy;
+    this.vx[k] = vx;
+    this.vy[k] = vy;
+    this.r[k] = r;
+    this.d2[k] = d2;
+    this.n = k + 1;
   }
-  const k = out.n;
-  if (k >= NEIGHBOR_CAP) return;
-  out.id[k] = j;
-  out.px[k] = dx;
-  out.py[k] = dy;
-  out.vx[k] = view.vx[j];
-  out.vy[k] = view.vy[j];
-  out.r[k] = radii[j];
-  out.d2[k] = d2;
-  out.n = k + 1;
 }
 
 const spanBuf = new Int32Array(4);
 
-export function gatherGrid(s: Sensing, grid: Grid, out: Neighbors): void {
+export function gatherGrid(s: Self, grid: Grid, out: Neighbors): void {
   const { sx: X, sy: Y, svx: VX, svy: VY, sr: R, items } = grid;
   const { id, px, py, vx, vy, r, d2: D2 } = out;
   const L = grid.periodic;
@@ -110,7 +91,17 @@ export function gatherGrid(s: Sensing, grid: Grid, out: Neighbors): void {
   out.n = n;
 }
 
-export function gatherAll(s: Sensing, n: number, periodic: number, view: View, lead: number, radii: Float64Array, out: Neighbors): void {
+export function gatherAll(s: Self, n: number, periodic: number, view: View, lead: number, radii: Float64Array, out: Neighbors): void {
   out.n = 0;
-  for (let j = 0; j < n; j++) if (j !== s.i) consider(s, j, view, lead, radii, periodic, out);
+  for (let j = 0; j < n; j++) {
+    if (j === s.i) continue;
+    let dx = view.x[j] + view.vx[j] * lead - s.x;
+    if (periodic > 0) dx -= periodic * Math.round(dx / periodic);
+    const dy = view.y[j] + view.vy[j] * lead - s.y;
+    const d2 = dx * dx + dy * dy;
+    if (d2 > s.sense * s.sense) continue;
+    const d = Math.sqrt(d2);
+    if (s.cosHalf > -1 && d > s.r + radii[j] + TOUCH_SENSE && dx * s.hx + dy * s.hy < s.cosHalf * d) continue;
+    out.push(j, dx, dy, view.vx[j], view.vy[j], radii[j], d2);
+  }
 }

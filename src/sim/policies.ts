@@ -3,6 +3,9 @@ import type { Neighbors } from './neighbors';
 import type { Tuning } from './params';
 
 export interface Self {
+  i: number;
+  x: number;
+  y: number;
   vx: number;
   vy: number;
   ex: number;
@@ -14,13 +17,16 @@ export interface Self {
   hx: number;
   hy: number;
   fovHalf: number;
-  dt: number;
+  sense: number;
+  cosHalf: number;
 }
 
 export interface Vec {
   x: number;
   y: number;
 }
+
+export type Steer = (s: Self, nb: Neighbors, t: Tuning, out: Vec) => void;
 
 export function straight(s: Self, out: Vec): void {
   out.x = (s.vdes * s.ex - s.vx) / RELAX;

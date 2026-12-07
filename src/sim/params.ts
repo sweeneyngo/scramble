@@ -24,17 +24,14 @@ export const POLICY_NOTE: Record<PolicyId, string> = {
 export const SCENARIO_IDS = ['scramble', 'sidewalk', 'plaza', 'cross'] as const;
 export type ScenarioId = (typeof SCENARIO_IDS)[number];
 
-export function isScenarioId(v: string): v is ScenarioId {
-  return SCENARIO_IDS.some((id) => id === v);
-}
+const oneOf =
+  <T extends string>(ids: readonly T[]) =>
+  (v: string): v is T =>
+    ids.some((id) => id === v);
 
-export function isPolicyId(v: string): v is PolicyId {
-  return POLICIES.some((id) => id === v);
-}
-
-export function isAutoPolicyId(v: string): v is AutoPolicyId {
-  return AUTO_POLICIES.some((id) => id === v);
-}
+export const isScenarioId = oneOf(SCENARIO_IDS);
+export const isPolicyId = oneOf(POLICIES);
+export const isAutoPolicyId = oneOf(AUTO_POLICIES);
 
 export interface Tuning {
   socialA: number;
@@ -72,19 +69,6 @@ export interface Walker {
   radius: number;
   tune: Tuning;
 }
-
-export const CROWD_WALKER: Readonly<Walker> = {
-  policy: 'ttc',
-  speed: 1.34,
-  maxAccel: 3,
-  sense: 6,
-  fov: 200,
-  margin: 0.05,
-  delay: 0,
-  extrapolate: false,
-  radius: 0.23,
-  tune: { ...DEFAULT_TUNING },
-};
 
 export interface Params {
   scenario: ScenarioId;
@@ -125,6 +109,8 @@ export function defaultParams(): Params {
   };
 }
 
+export const CROWD_WALKER: Readonly<Walker> = { ...defaultYou(), margin: 0.05 };
+
 export function cloneParams(p: Params): Params {
-  return { ...p, you: { ...p.you, tune: { ...p.you.tune } } };
+  return structuredClone(p);
 }

@@ -1,3 +1,4 @@
+import { DT } from './constants';
 import type { Neighbors } from './neighbors';
 import type { Self, Vec } from './policies';
 import type { Tuning } from './params';
@@ -199,7 +200,7 @@ export function buildLines(s: Self, nb: Neighbors, horizon: number, maxNeighbors
         uy = dot2 * diry - rvy;
       }
     } else {
-      const invT = 1 / s.dt;
+      const invT = 1 / DT;
       const wx = rvx - invT * px;
       const wy = rvy - invT * py;
       const wl = Math.hypot(wx, wy) || 1e-9;
@@ -217,6 +218,6 @@ export function buildLines(s: Self, nb: Neighbors, horizon: number, maxNeighbors
 export function orca(s: Self, nb: Neighbors, t: Tuning, out: Vec): void {
   buildLines(s, nb, t.orcaHorizon, t.orcaNeighbors, lines);
   solve(lines, s.maxSpeed, s.vdes * s.ex, s.vdes * s.ey, vel);
-  out.x = (vel.x - s.vx) / s.dt;
-  out.y = (vel.y - s.vy) / s.dt;
+  out.x = (vel.x - s.vx) / DT;
+  out.y = (vel.y - s.vy) / DT;
 }

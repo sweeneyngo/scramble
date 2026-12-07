@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { Grid } from '../src/sim/grid';
-import { Neighbors, gatherAll, gatherGrid, type Sensing } from '../src/sim/neighbors';
+import { Neighbors, gatherAll, gatherGrid } from '../src/sim/neighbors';
+import type { Self } from '../src/sim/policies';
+
+const still = { vx: 0, vy: 0, ex: 0, ey: 0, vdes: 0, margin: 0, maxSpeed: 0, fovHalf: Math.PI };
 import { mulberry32 } from '../src/sim/rng';
 
 function cloud(seed: number, n: number, w: number, h: number) {
@@ -31,14 +34,14 @@ describe('grid neighbour query', () => {
         for (let seed = 1; seed <= 20; seed++) {
           const n = 300;
           const c = cloud(seed, n, 30, 12);
-          const grid = new Grid(n);
-          grid.configure(30, 12, periodic, 1.5, 3);
+          const grid = new Grid(n, { width: 30, height: 12, periodic });
           grid.build(c.x, c.y, n, c.vx, c.vy, c.r);
           const rng = mulberry32(seed + 99);
           for (let trial = 0; trial < 30; trial++) {
             const i = Math.floor(rng() * n);
             const heading = rng() * Math.PI * 2;
-            const s: Sensing = {
+            const s: Self = {
+              ...still,
               i,
               x: c.x[i],
               y: c.y[i],
@@ -66,7 +69,7 @@ describe('delayed perception', () => {
     const now = cloud(7, n, 30, 12);
     const delay = 0.4;
     const stale = { x: now.x.map((x, i) => x - now.vx[i] * delay), y: now.y.map((y, i) => y - now.vy[i] * delay), vx: now.vx, vy: now.vy };
-    const s: Sensing = { i: 0, x: now.x[0], y: now.y[0], r: now.r[0], sense: 50, cosHalf: -2, hx: 1, hy: 0 };
+    const s: Self = { ...still, i: 0, x: now.x[0], y: now.y[0], r: now.r[0], sense: 50, cosHalf: -2, hx: 1, hy: 0 };
     const seen = new Neighbors();
     const truth = new Neighbors();
     gatherAll(s, n, 0, stale, delay, now.r, seen);
