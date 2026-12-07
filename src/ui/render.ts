@@ -146,7 +146,7 @@ export class Renderer {
       ctx.stroke();
       ctx.setLineDash([]);
       const label = w.green ? `walk · ${Math.ceil(w.signalClock)}s` : `wait · ${Math.ceil(w.signalClock)}s`;
-      ctx.font = '12px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.font = '500 13px Allo, system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = w.green ? pal.ink : pal.dim;

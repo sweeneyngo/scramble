@@ -104,3 +104,7 @@ pnpm prof        # ms per step for each crowd model and scene
 ## Deployment
 
 Pushing to `main` runs `.github/workflows/deploy-build.yml`, which tests, builds and publishes `dist/` to GitHub Pages at [ifuxyl.dev/scramble](https://ifuxyl.dev/scramble/).
+
+## Credits
+
+Set in [Allo](https://joshpuckett.me) by Josh Puckett, derived from Inter, under the SIL Open Font License (`src/fonts/Allo/OFL.txt`).
