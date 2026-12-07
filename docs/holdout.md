@@ -34,4 +34,17 @@ The paired difference against TTC was −0.24 [−0.56, +0.01] on seeds 1–16 a
 | Horizon 2 s / 5 s | 1.00 / 0.96 at caution 1, and 0.85 for 5 s at caution 2. |
 | Caution 0.5 / 1 / 3 / 4 | 1.06 / 1.04 / 0.61 (41% delay) / 0.90 (51% delay, 3 stuck). |
 
-**Read:** _pending_
+**Read once on 2026-12-06.** Block 10000–10031 is now spent.
+
+| | Bumps/trip | Scramble | Sidewalk | Plaza | Crossing | Delay | Stuck | Turn rate | Mean \|Δspeed\| |
+|---|---|---|---|---|---|---|---|---|---|
+| TTC | 0.95 | 1.16 | 1.92 | 0.05 | 0.66 | 28% | 0 | 39 °/s | 0.55 m/s² |
+| Look-ahead | **0.62** | 0.95 | 1.05 | 0.09 | 0.38 | 35% | 0 | 15 °/s | 0.23 m/s² |
+| Vision | 1.02 | 1.44 | 1.75 | 0.13 | 0.77 | 13% | 0 | 14 °/s | 0.14 m/s² |
+| ORCA | 0.95 | 1.56 | 2.17 | 0.02 | 0.06 | 19% | 0 | 18 °/s | 0.32 m/s² |
+
+Paired difference, look-ahead minus TTC: **−0.33 [−0.80, +0.02]**. Criterion 1 **fails** by a hair; criteria 2 and 3 pass.
+
+**Decision:** look-ahead stays opt-in, and TTC stays the default. On three separate seed blocks the reduction is the same, 31–35%. But the interval was required to exclude zero and it doesn't, so the rule holds as committed.
+
+Next time: confirm on a fresh block (10032 and up) with 64 seeds. The per-unit spread is heavy-tailed, so 128 units aren't enough to resolve an effect of about −0.3.
