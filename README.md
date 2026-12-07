@@ -98,8 +98,20 @@ Check correctness and speed:
 ```bash
 pnpm test        # grid vs brute force, ORCA feasibility, determinism, invariants, worker pool
 pnpm typecheck
+pnpm lint        # oxlint, type-aware, warnings are errors
 pnpm prof        # ms per step for each crowd model and scene
 ```
+
+## Research: fewest bumps
+
+Two tools dig into where bumps come from and how many are avoidable:
+
+```bash
+pnpm taxonomy --seeds=32           # each bump: who closed the gap, from which side, against whom
+pnpm oracle --seeds=16 --trips=2   # a planner that sees the future, as a ceiling
+```
+
+On dev seeds 1–16 at default settings, the oracle replans every 0.25 s by simulating 19 heading and speed choices 2 s ahead on a copy of the world. It averages **0.05 bumps per trip** with 6% delay, against 0.88 for the best strategies (TTC and vision). About 94% of their bumps are avoidable in principle. The taxonomy shows where they come from: with TTC and vision, 66–76% of bumps are closed by the *other* walker, mostly phone users arriving from behind or the side.
 
 ## Deployment
 
