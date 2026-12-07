@@ -52,4 +52,13 @@ describe('worker pool', () => {
     await expect(runPool(jobs, () => {}).done).rejects.toThrow('boom');
     expect(StandInWorker.made.every((w) => w.terminated)).toBe(true);
   });
+
+  it('settles and stops every worker when cancelled', async () => {
+    vi.stubGlobal('Worker', StandInWorker);
+    vi.stubGlobal('navigator', { hardwareConcurrency: 5 });
+    const run = runPool(jobs, () => {});
+    run.cancel();
+    await expect(run.done).rejects.toThrow('cancelled');
+    expect(StandInWorker.made.every((w) => w.terminated)).toBe(true);
+  });
 });

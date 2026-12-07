@@ -1,4 +1,4 @@
-import { GOAL_POINT, KIND_CROWD, KIND_DISTRACTED, KIND_STANDING } from '../sim/constants';
+import { GOAL_DIR, KIND_CROWD, KIND_DISTRACTED, KIND_STANDING } from '../sim/constants';
 import { timeToCollision } from '../sim/policies';
 import { SIGNAL } from '../sim/scenarios';
 import type { World } from '../sim/world';
@@ -29,11 +29,6 @@ const TRAIL = 900;
 const THREAT_HORIZON = 4;
 const TAU = Math.PI * 2;
 
-export interface Threat {
-  ttc: number;
-  mpd: number;
-}
-
 export class Renderer {
   private readonly ctx: CanvasRenderingContext2D;
   private palette: Palette;
@@ -47,7 +42,6 @@ export class Renderer {
   private trailHead = 0;
   private trailCount = 0;
   private lastTrailT = -1;
-  readonly threat: Threat = { ttc: Infinity, mpd: Infinity };
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     const ctx = canvas.getContext('2d', { alpha: false });
@@ -64,7 +58,7 @@ export class Renderer {
     this.lastTrailT = -1;
   }
 
-  layout(w: World, insetRight: number, insetBottom: number, insetTop: number): void {
+  layout(w: World, insetRight: number, insetBottom: number): void {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const cw = this.canvas.clientWidth;
     const ch = this.canvas.clientHeight;
@@ -76,16 +70,12 @@ export class Renderer {
     this.cssH = ch;
     const pad = 24;
     const availW = Math.max(100, cw - insetRight - 2 * pad);
-    const availH = Math.max(100, ch - insetBottom - insetTop - 2 * pad);
+    const availH = Math.max(100, ch - insetBottom - 2 * pad);
     const sc = w.scenario;
     this.scale = Math.min(availW / sc.width, availH / sc.height);
     this.ox = pad + (availW - sc.width * this.scale) / 2;
-    this.oy = insetTop + pad + (availH - sc.height * this.scale) / 2 + sc.height * this.scale;
+    this.oy = pad + (availH - sc.height * this.scale) / 2 + sc.height * this.scale;
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  }
-
-  toWorld(px: number, py: number): [number, number] {
-    return [(px - this.ox) / this.scale, (this.oy - py) / this.scale];
   }
 
   private wrapX(w: World, x: number): number {
@@ -110,7 +100,7 @@ export class Renderer {
     this.recordTrail(w);
     if (ov.trail) this.drawTrail(w);
     if (ov.sight) this.drawSight(w);
-    this.computeThreat(w, ov.threats);
+    if (ov.threats) this.drawThreats(w);
     this.drawPeople(w, alpha);
     this.drawYou(w, alpha, ov.goal);
   }
@@ -231,48 +221,28 @@ export class Renderer {
     ctx.restore();
   }
 
-  private computeThreat(w: World, draw: boolean): void {
+  private drawThreats(w: World): void {
     const ctx = this.ctx;
     const L = w.scenario.periodic;
-    const x0 = w.x[0];
-    const y0 = w.y[0];
-    const vx0 = w.vx[0];
-    const vy0 = w.vy[0];
-    const r0 = w.r[0];
     const reach = w.params.you.sense;
-    let bestT = Infinity;
-    let bestMpd = Infinity;
-    if (draw) ctx.lineWidth = 1.5;
+    const X = this.sx(this.wrapX(w, w.x[0]));
+    const Y = this.sy(w.y[0]);
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = this.palette.warn;
     for (let j = 1; j < w.n; j++) {
-      let px = w.x[j] - x0;
+      let px = w.x[j] - w.x[0];
       if (L > 0) px -= L * Math.round(px / L);
-      const py = w.y[j] - y0;
+      const py = w.y[j] - w.y[0];
       if (px * px + py * py > reach * reach) continue;
-      const dvx = vx0 - w.vx[j];
-      const dvy = vy0 - w.vy[j];
-      const t = timeToCollision(px, py, dvx, dvy, r0 + w.r[j]);
+      const t = timeToCollision(px, py, w.vx[0] - w.vx[j], w.vy[0] - w.vy[j], w.r[0] + w.r[j]);
       if (t > THREAT_HORIZON) continue;
-      const a = dvx * dvx + dvy * dvy;
-      const tc = a > 1e-9 ? Math.max(0, (px * dvx + py * dvy) / a) : 0;
-      const mpd = Math.hypot(px - dvx * tc, py - dvy * tc) - r0 - w.r[j];
-      if (t < bestT) {
-        bestT = t;
-        bestMpd = mpd;
-      }
-      if (draw) {
-        const sx0 = this.sx(this.wrapX(w, x0));
-        const sy0 = this.sy(y0);
-        ctx.strokeStyle = this.palette.warn;
-        ctx.globalAlpha = Math.max(0.15, 1 - t / THREAT_HORIZON);
-        ctx.beginPath();
-        ctx.moveTo(sx0, sy0);
-        ctx.lineTo(sx0 + px * this.scale, sy0 - py * this.scale);
-        ctx.stroke();
-      }
+      ctx.globalAlpha = Math.max(0.15, 1 - t / THREAT_HORIZON);
+      ctx.beginPath();
+      ctx.moveTo(X, Y);
+      ctx.lineTo(X + px * this.scale, Y - py * this.scale);
+      ctx.stroke();
     }
     ctx.globalAlpha = 1;
-    this.threat.ttc = bestT;
-    this.threat.mpd = bestMpd;
   }
 
   private drawPeople(w: World, alpha: number): void {
@@ -326,7 +296,7 @@ export class Renderer {
     if (Math.abs(y - w.prevY[0]) < 1) y = w.prevY[0] + (y - w.prevY[0]) * alpha;
     const X = this.sx(this.wrapX(w, x));
     const Y = this.sy(y);
-    if (goal && w.trip.active && w.goalMode[0] === GOAL_POINT) {
+    if (goal && w.trip.active && w.goalMode[0] !== GOAL_DIR) {
       const gx = this.sx(this.wrapX(w, w.trip.tx));
       const gy = this.sy(w.trip.ty);
       ctx.strokeStyle = pal.accent;

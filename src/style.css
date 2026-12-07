@@ -52,51 +52,6 @@ body {
   display: block;
 }
 
-#hud {
-  position: fixed;
-  left: 18px;
-  top: 14px;
-  color: var(--dim);
-  pointer-events: none;
-  max-width: calc(100vw - 360px);
-  font-size: 12px;
-  line-height: 1.55;
-}
-
-#hud .score {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  color: var(--ink);
-  margin-bottom: 2px;
-}
-
-#hud .score b {
-  font: 650 34px/1 var(--sans);
-  font-variant-numeric: tabular-nums;
-  min-width: 0.7em;
-  transition: color 0.25s;
-}
-
-#hud .score b.hit {
-  color: var(--warn);
-}
-
-#hud .score span {
-  font-size: 13px;
-}
-
-#hud .line {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-variant-numeric: tabular-nums;
-}
-
-#hud .threat {
-  color: var(--warn);
-}
-
 #legend {
   position: fixed;
   left: 18px;
@@ -171,13 +126,9 @@ body {
     border-left: 0;
     border-top: 1px solid var(--faint);
   }
-  #hud,
   #legend {
     max-width: calc(100vw - 32px);
     font-size: 11px;
-  }
-  #hud .score b {
-    font-size: 26px;
   }
 }
 
@@ -195,14 +146,9 @@ h2 {
   margin: 22px 0 10px;
 }
 
-.intro,
 .note {
   margin: 0 0 8px;
   color: var(--dim);
-}
-
-.intro {
-  color: var(--ink);
 }
 
 section .row {
@@ -278,7 +224,7 @@ button.primary {
   display: block;
   width: 100%;
   padding: 7px 10px;
-  margin: 2px 0 0;
+  margin: 22px 0 0;
   background: var(--accent);
   border-color: var(--accent);
   color: #fff;
@@ -345,13 +291,6 @@ footer {
 
 footer a {
   color: inherit;
-}
-
-kbd {
-  font: 10.5px var(--mono);
-  border: 1px solid var(--faint);
-  border-radius: 3px;
-  padding: 0 3px;
 }
 
 dialog {

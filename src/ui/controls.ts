@@ -1,170 +1,169 @@
-export interface NumControl {
-  kind: 'num';
+interface Common {
   label: string;
   hint?: string;
+  visible?(): boolean;
+}
+
+export interface NumControl extends Common {
+  kind: 'num';
+  min: number;
+  max: number | (() => number);
+  step: number;
+  show(v: number): string;
+  get(): number;
+  set(v: number): void;
+}
+
+export interface SelControl extends Common {
+  kind: 'sel';
+  options(): readonly (readonly [string, string])[];
+  get(): string;
+  set(v: string): void;
+}
+
+export interface CheckControl extends Common {
+  kind: 'chk';
+  get(): boolean;
+  set(v: boolean): void;
+}
+
+export type Control = NumControl | SelControl | CheckControl;
+
+interface NumSpec {
   min: number;
   max: number | (() => number);
   step: number;
   unit?: string;
-  digits?: number;
+  hint?: string;
   show?(v: number): string;
-  get(): number;
-  set(v: number): void;
   visible?(): boolean;
+  after?(): void;
 }
 
-export interface SelControl {
-  kind: 'sel';
-  label: string;
-  hint?: string;
-  options(): readonly (readonly [string, string])[];
-  get(): string;
-  set(v: string): void;
-  visible?(): boolean;
+export function num<K extends string>(obj: Record<K, number>, key: K, label: string, spec: NumSpec): NumControl {
+  const digits = spec.step >= 1 ? 0 : spec.step >= 0.1 ? 1 : 2;
+  return {
+    kind: 'num',
+    label,
+    ...spec,
+    show: spec.show ?? ((v) => `${v.toFixed(digits)}${spec.unit ?? ''}`),
+    get: () => obj[key],
+    set: (v) => {
+      obj[key] = v;
+      spec.after?.();
+    },
+  };
 }
 
-export interface CheckControl {
-  kind: 'chk';
-  label: string;
-  hint?: string;
-  get(): boolean;
-  set(v: boolean): void;
-  visible?(): boolean;
+export function chk<K extends string>(obj: Record<K, boolean>, key: K, label: string, spec: Omit<Common, 'label'> & { after?(): void } = {}): CheckControl {
+  return {
+    kind: 'chk',
+    label,
+    ...spec,
+    get: () => obj[key],
+    set: (v) => {
+      obj[key] = v;
+      spec.after?.();
+    },
+  };
 }
-
-export interface NoteControl {
-  kind: 'note';
-  text(): string;
-  visible?(): boolean;
-}
-
-export type Control = NumControl | SelControl | CheckControl | NoteControl;
 
 export interface Mounted {
   readonly root: HTMLElement;
   refresh(): void;
 }
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
+export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
-  if (cls) e.className = cls;
+  if (cls !== undefined) e.className = cls;
   if (text !== undefined) e.textContent = text;
   return e;
 }
 
-function format(c: NumControl, v: number): string {
-  if (c.show) return c.show(v);
-  const digits = c.digits ?? (c.step >= 1 ? 0 : c.step >= 0.1 ? 1 : 2);
-  return `${v.toFixed(digits)}${c.unit ?? ''}`;
+function input(c: Control, onChange: () => void): { field: HTMLElement; value?: HTMLElement; refresh(): void } {
+  switch (c.kind) {
+    case 'num': {
+      const range = Object.assign(el('input'), { type: 'range', min: String(c.min), step: String(c.step) });
+      const out = el('output', 'value');
+      range.addEventListener('input', () => {
+        c.set(Number(range.value));
+        onChange();
+      });
+      return {
+        field: range,
+        value: out,
+        refresh: () => {
+          range.max = String(typeof c.max === 'function' ? c.max() : c.max);
+          range.value = String(c.get());
+          out.textContent = c.show(c.get());
+        },
+      };
+    }
+    case 'sel': {
+      const select = el('select');
+      select.addEventListener('change', () => {
+        c.set(select.value);
+        onChange();
+      });
+      return {
+        field: select,
+        refresh: () => {
+          const opts = c.options();
+          if (select.options.length !== opts.length) select.replaceChildren(...opts.map(([v, t]) => Object.assign(el('option', undefined, t), { value: v })));
+          select.value = c.get();
+        },
+      };
+    }
+    case 'chk': {
+      const box = Object.assign(el('input'), { type: 'checkbox' });
+      box.addEventListener('change', () => {
+        c.set(box.checked);
+        onChange();
+      });
+      return {
+        field: box,
+        refresh: () => {
+          box.checked = c.get();
+        },
+      };
+    }
+    default:
+      return c satisfies never;
+  }
 }
 
-function mountOne(c: Control, onChange: () => void): { row: HTMLElement; refresh(): void } {
-  const row = el('div', `row row-${c.kind}`);
-  if (c.kind === 'note') {
-    const p = el('p', 'note');
-    row.append(p);
-    return {
-      row,
-      refresh() {
-        p.textContent = c.text();
-      },
-    };
-  }
+function row(c: Control, onChange: () => void): { c: Control; row: HTMLElement; refresh(): void } {
+  const wrap = el('div', `row row-${c.kind}`);
   const label = el('label', 'label', c.label);
-  if (c.hint) label.title = c.hint;
-  row.append(label);
-  if (c.kind === 'num') {
-    const out = el('output', 'value');
-    const input = el('input');
-    input.type = 'range';
-    input.min = String(c.min);
-    input.step = String(c.step);
-    input.setAttribute('aria-label', c.label);
-    input.addEventListener('input', () => {
-      c.set(Number(input.value));
-      out.textContent = format(c, Number(input.value));
-      onChange();
-    });
-    label.append(out);
-    row.append(input);
-    return {
-      row,
-      refresh() {
-        const v = c.get();
-        input.max = String(typeof c.max === 'function' ? c.max() : c.max);
-        input.value = String(v);
-        out.textContent = format(c, v);
-      },
-    };
-  }
-  if (c.kind === 'sel') {
-    const select = el('select');
-    select.setAttribute('aria-label', c.label);
-    select.addEventListener('change', () => {
-      c.set(select.value);
-      onChange();
-    });
-    row.append(select);
-    let last = '';
-    return {
-      row,
-      refresh() {
-        const opts = c.options();
-        const sig = opts.map((o) => o[0]).join('|');
-        if (sig !== last) {
-          select.replaceChildren(...opts.map(([v, t]) => Object.assign(el('option', undefined, t), { value: v })));
-          last = sig;
-        }
-        select.value = c.get();
-      },
-    };
-  }
-  const box = el('input');
-  box.type = 'checkbox';
-  box.setAttribute('aria-label', c.label);
-  box.addEventListener('change', () => {
-    c.set(box.checked);
-    onChange();
-  });
-  label.prepend(box);
-  return {
-    row,
-    refresh() {
-      box.checked = c.get();
-    },
-  };
+  if (c.hint !== undefined) label.title = c.hint;
+  const { field, value, refresh } = input(c, onChange);
+  field.setAttribute('aria-label', c.label);
+  if (value) label.append(value);
+  if (c.kind === 'chk') label.prepend(field);
+  wrap.append(label);
+  if (c.kind !== 'chk') wrap.append(field);
+  return { c, row: wrap, refresh };
 }
 
-export interface More {
-  label: string;
-  controls: readonly Control[];
-  extra?: readonly HTMLElement[];
-}
-
-export function mountSection(title: string, controls: readonly Control[], onChange: () => void, more?: More): Mounted {
+export function mountSection(title: string, controls: readonly Control[], onChange: () => void, more?: { label: string; controls: readonly Control[]; extra?: readonly HTMLElement[] }): Mounted {
   const root = el('section');
   if (title) root.append(el('h2', undefined, title));
-  const rows = controls.map((c) => ({ c, ...mountOne(c, onChange) }));
-  for (const r of rows) root.append(r.row);
+  const rows = controls.map((c) => row(c, onChange));
+  root.append(...rows.map((r) => r.row));
   if (more) {
     const details = el('details', 'more');
-    details.append(el('summary', undefined, more.label));
-    const inner = more.controls.map((c) => ({ c, ...mountOne(c, onChange) }));
-    for (const r of inner) details.append(r.row);
-    details.append(...(more.extra ?? []));
+    const inner = more.controls.map((c) => row(c, onChange));
+    details.append(el('summary', undefined, more.label), ...inner.map((r) => r.row), ...(more.extra ?? []));
     root.append(details);
     rows.push(...inner);
   }
   return {
     root,
-    refresh() {
+    refresh: () => {
       for (const r of rows) {
-        const show = r.c.visible ? r.c.visible() : true;
-        r.row.hidden = !show;
-        if (show) r.refresh();
+        r.row.hidden = !(r.c.visible?.() ?? true);
+        if (!r.row.hidden) r.refresh();
       }
     },
   };
 }
-
-export { el };
