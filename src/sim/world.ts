@@ -97,9 +97,12 @@ export class World {
   manualY = 0;
   manualSlow = false;
 
-  constructor(readonly params: Params) {
+  constructor(
+    readonly params: Params,
+    blankCap = 0,
+  ) {
     this.scenario = SCENARIOS[params.scenario];
-    const cap = Math.max(1, Math.floor(params.people)) + 1;
+    const cap = blankCap > 0 ? blankCap : Math.max(1, Math.floor(params.people)) + 1;
     this.cap = cap;
     this.x = new Float64Array(cap);
     this.y = new Float64Array(cap);
@@ -123,10 +126,34 @@ export class World {
     this.hist = new History(Math.ceil(MAX_DELAY / DT) + 1, cap);
     this.rng = mulberry32(params.seed * 2654435761);
     this.trip = new Trip();
+    if (blankCap > 0) return;
     this.scenario.populate(this);
     this.settle(40);
     this.prevX.set(this.x);
     this.prevY.set(this.y);
+  }
+
+  cloneNear(radius: number, params: Params): World {
+    const L = this.scenario.periodic;
+    const keep: number[] = [0];
+    for (let i = 1; i < this.n; i++) {
+      let dx = this.x[i] - this.x[0];
+      if (L > 0) dx -= L * Math.round(dx / L);
+      const dy = this.y[i] - this.y[0];
+      if (dx * dx + dy * dy <= radius * radius) keep.push(i);
+    }
+    const c = new World(params, keep.length);
+    const fields = ['x', 'y', 'vx', 'vy', 'r', 'v0', 'gx', 'gy', 'kind', 'phase', 'goalMode', 'slow', 'tag'] as const;
+    keep.forEach((src, dst) => {
+      for (const f of fields) c[f][dst] = this[f][src];
+    });
+    c.n = keep.length;
+    c.prevX.set(c.x);
+    c.prevY.set(c.y);
+    c.t = this.t;
+    c.green = this.green;
+    c.signalClock = this.signalClock;
+    return c;
   }
 
   sampleSpeed(): number {
@@ -370,6 +397,7 @@ function contactsFor(w: World, i: number, track: boolean): void {
         const d = Math.sqrt(d2);
         const nx = dx / d;
         const ny = dy / d;
+        if (track && i === 0) w.trip.touch(j, vx[i], vy[i], vx[j], vy[j], nx, ny);
         const half = (rs - d) / 2;
         x[i] -= nx * half;
         y[i] -= ny * half;
@@ -383,7 +411,6 @@ function contactsFor(w: World, i: number, track: boolean): void {
           vx[j] -= nx * h;
           vy[j] -= ny * h;
         }
-        if (track && i === 0) w.trip.touch(j);
       }
     }
   }

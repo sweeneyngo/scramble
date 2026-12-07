@@ -10,12 +10,16 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "bench": "esbuild scripts/bench.ts --bundle --platform=node --format=esm --outfile=.bench/bench.mjs --log-level=warning && node .bench/bench.mjs",
-    "prof": "esbuild scripts/prof.ts --bundle --platform=node --format=esm --outfile=.bench/prof.mjs --log-level=warning && node .bench/prof.mjs"
+    "prof": "esbuild scripts/prof.ts --bundle --platform=node --format=esm --outfile=.bench/prof.mjs --log-level=warning && node .bench/prof.mjs",
+    "taxonomy": "esbuild scripts/taxonomy.ts --bundle --platform=node --format=esm --outfile=.bench/taxonomy.mjs --log-level=warning && node .bench/taxonomy.mjs",
+    "oracle": "esbuild scripts/oracle.ts --bundle --platform=node --format=esm --outfile=.bench/oracle.mjs --log-level=warning && node .bench/oracle.mjs"
   },
   "packageManager": "pnpm@9.15.9",
   "devDependencies": {
     "@types/node": "^26.6.11",
     "esbuild": "0.28.2",
+    "oxlint": "^1.96.0",
+    "oxlint-tsgolint": "^7.0.2009",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",

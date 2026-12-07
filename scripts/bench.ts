@@ -1,7 +1,8 @@
 import { availableParallelism } from 'node:os';
 import { writeFileSync } from 'node:fs';
-import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
-import { runJob, type Job, type JobResult } from '../src/bench/run';
+import { isMainThread } from 'node:worker_threads';
+import type { Job } from '../src/bench/run';
+import { runThreaded } from './threads';
 import { METRICS, bootstrap, perSeed } from '../src/bench/stats';
 import { AUTO_POLICIES, defaultParams, isAutoPolicyId, isScenarioId } from '../src/sim/params';
 import { SCENARIOS } from '../src/sim/scenarios';
@@ -37,36 +38,7 @@ function parseJobs(): Job[] {
 
 async function main(): Promise<void> {
   const jobs = parseJobs();
-  const threads = Math.min(jobs.length, Number(arg('threads') ?? Math.max(1, availableParallelism() - 1)));
-  const results: JobResult[] = new Array<JobResult>(jobs.length);
-  const t0 = performance.now();
-  let next = 0;
-  let finished = 0;
-  await Promise.all(
-    Array.from({ length: threads }, async () => {
-      const wk = new Worker(new URL(import.meta.url), { workerData: true });
-      while (next < jobs.length) {
-        const key = next++;
-        results[key] = await new Promise<JobResult>((resolve, reject) => {
-          const onError = (e: Error): void => {
-            wk.off('message', onMessage);
-            reject(e);
-          };
-          const onMessage = (r: JobResult): void => {
-            wk.off('error', onError);
-            resolve(r);
-          };
-          wk.once('message', onMessage);
-          wk.once('error', onError);
-          wk.postMessage(jobs[key]);
-        });
-        finished++;
-        process.stderr.write(`\r${finished}/${jobs.length}`);
-      }
-      await wk.terminate();
-    }),
-  );
-  process.stderr.write(`\r${jobs.length} jobs in ${((performance.now() - t0) / 1000).toFixed(1)}s on ${threads} threads\n`);
+  const results = await runThreaded(jobs, Number(arg('threads') ?? Math.max(1, availableParallelism() - 1)));
 
   const first = jobs[0]!;
   const p = first.params;
@@ -95,6 +67,4 @@ if (isMainThread) {
     console.error(e);
     process.exit(1);
   });
-} else if (workerData) {
-  parentPort!.on('message', (job: Job) => parentPort!.postMessage(runJob(job)));
 }

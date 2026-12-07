@@ -16,6 +16,10 @@ export const KIND_STANDING = 2;
 export const KIND_YOU = 3;
 export type Kind = typeof KIND_CROWD | typeof KIND_DISTRACTED | typeof KIND_STANDING | typeof KIND_YOU;
 
+export function isKind(v: number): v is Kind {
+  return v === KIND_CROWD || v === KIND_DISTRACTED || v === KIND_STANDING || v === KIND_YOU;
+}
+
 export const GOAL_POINT = 0;
 export const GOAL_DIR = 1;
 export type GoalMode = typeof GOAL_POINT | typeof GOAL_DIR;

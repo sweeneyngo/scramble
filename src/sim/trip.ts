@@ -1,5 +1,27 @@
-import { ARRIVE_PASS, ARRIVE_STOP, DT, GOAL_POINT } from './constants';
+import { ARRIVE_PASS, ARRIVE_STOP, DT, GOAL_POINT, KIND_CROWD, isKind, type Kind } from './constants';
 import type { World } from './world';
+
+export interface BumpEvent {
+  t: number;
+  otherKind: Kind;
+  youSpeed: number;
+  otherSpeed: number;
+  youClosing: number;
+  themClosing: number;
+  bearing: number;
+  x: number;
+  y: number;
+}
+
+export interface Contact {
+  j: number;
+  yvx: number;
+  yvy: number;
+  ovx: number;
+  ovy: number;
+  nx: number;
+  ny: number;
+}
 
 export interface TripResult {
   time: number;
@@ -41,14 +63,27 @@ export class Trip {
   private now = new Int32Array(TOUCH_CAP);
   private nPrev = 0;
   private nNow = 0;
+  private readonly snap = new Float64Array(TOUCH_CAP * 6);
   readonly results: TripResult[] = [];
+  log: BumpEvent[] | null = null;
+  readonly fresh: Contact[] = [];
 
-  touch(j: number): void {
-    if (this.nNow < TOUCH_CAP) this.now[this.nNow++] = j;
+  touch(j: number, yvx = 0, yvy = 0, ovx = 0, ovy = 0, nx = 0, ny = 0): void {
+    if (this.nNow >= TOUCH_CAP) return;
+    const k = this.nNow++;
+    this.now[k] = j;
+    const o = k * 6;
+    this.snap[o] = yvx;
+    this.snap[o + 1] = yvy;
+    this.snap[o + 2] = ovx;
+    this.snap[o + 3] = ovy;
+    this.snap[o + 4] = nx;
+    this.snap[o + 5] = ny;
   }
 
   consumeTouches(): { onsets: number; touching: boolean } {
     let onsets = 0;
+    this.fresh.length = 0;
     for (let k = 0; k < this.nNow; k++) {
       const j = this.now[k];
       let seen = false;
@@ -58,7 +93,13 @@ export class Trip {
           break;
         }
       }
-      if (!seen) onsets++;
+      if (seen) continue;
+      onsets++;
+      if (this.log) {
+        const o = k * 6;
+        const sn = this.snap;
+        this.fresh.push({ j, yvx: sn[o], yvy: sn[o + 1], ovx: sn[o + 2], ovy: sn[o + 3], nx: sn[o + 4], ny: sn[o + 5] });
+      }
     }
     const touching = this.nNow > 0;
     const swap = this.prev;
@@ -145,6 +186,31 @@ export function clearanceOf(w: World, i: number): number {
   return best;
 }
 
+function describeBump(w: World, c: Contact): BumpEvent {
+  const tr = w.trip;
+  const k = w.kind[c.j];
+  const youSpeed = Math.hypot(c.yvx, c.yvy);
+  let hx = tr.tx - w.x[0];
+  let hy = tr.ty - w.y[0];
+  if (youSpeed > 0.2) {
+    hx = c.yvx;
+    hy = c.yvy;
+  }
+  const hm = Math.hypot(hx, hy) || 1;
+  const cos = Math.max(-1, Math.min(1, (hx * c.nx + hy * c.ny) / hm));
+  return {
+    t: tr.time,
+    otherKind: isKind(k) ? k : KIND_CROWD,
+    youSpeed,
+    otherSpeed: Math.hypot(c.ovx, c.ovy),
+    youClosing: c.yvx * c.nx + c.yvy * c.ny,
+    themClosing: -(c.ovx * c.nx + c.ovy * c.ny),
+    bearing: (Math.acos(cos) * 180) / Math.PI,
+    x: w.x[0],
+    y: w.y[0],
+  };
+}
+
 export function updateTrip(w: World): void {
   const tr = w.trip;
   const { onsets, touching } = tr.consumeTouches();
@@ -155,6 +221,7 @@ export function updateTrip(w: World): void {
   const kin = tr.observeKinematics(speed, Math.atan2(w.vy[0], w.vx[0]));
 
   if (tr.active) {
+    if (tr.log) for (const c of tr.fresh) tr.log.push(describeBump(w, c));
     tr.time += DT;
     tr.path += Math.hypot(w.x[0] - w.prevX[0], w.y[0] - w.prevY[0]);
     tr.collisions += onsets;
